@@ -22,6 +22,7 @@ import java.io.IOException
  * Upload satu file di latar belakang (foreground service, notifikasi progres).
  * Bila koneksi putus, WorkManager mengulang worker ini dan upload dilanjutkan dari chunk
  * terakhir yang diterima server (upload_id disimpan di UploadStateStore).
+ * Notifikasi punya tombol Jeda & Batal (lihat [Transfers.pause] / [Transfers.cancel]).
  */
 class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     private val notificationId = id.hashCode()
@@ -44,6 +45,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             val uploader = ChunkedUploader(client.transferApi, app.uploadState)
             // Kunci resume: file + ukuran + folder tujuan (bertahan walau worker diulang).
             val key = "${uri}|${source.size}|${folderId.orEmpty()}"
+            app.transfers.rememberUploadKey(id, key)
             var lastUpdate = 0L
             val result = uploader.upload(source, name, folderId, key, skipDuplicate) { sent, total ->
                 val now = System.currentTimeMillis()
@@ -101,6 +103,14 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
+            .addAction(
+                android.R.drawable.ic_media_pause, "Jeda",
+                TransferActionReceiver.pendingIntent(applicationContext, TransferActionReceiver.ACTION_PAUSE, id),
+            )
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel, "Batal",
+                TransferActionReceiver.pendingIntent(applicationContext, TransferActionReceiver.ACTION_CANCEL, id),
+            )
             .build()
         return ForegroundInfo(notificationId, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
     }

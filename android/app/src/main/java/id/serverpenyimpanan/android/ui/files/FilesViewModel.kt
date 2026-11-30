@@ -174,7 +174,8 @@ class FilesViewModel(private val app: AppContainer, val folderId: String?) : Vie
             val size = UriChunkSource.querySize(context.contentResolver, uri)
             app.transfers.enqueueUpload(uri, name, folderId, size)
         }
-        message = if (uris.size == 1) "Upload dimulai" else "${uris.size} file masuk antrean upload"
+        message = (if (uris.size == 1) "Upload dimulai" else "${uris.size} file masuk antrean upload") +
+            " · jeda/batal lewat tab Transfer atau notifikasi"
     }
 
     companion object {
