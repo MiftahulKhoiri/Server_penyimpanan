@@ -33,7 +33,7 @@ require_root
 # ---------------------------------------------------------------- 1. paket sistem
 if [ "$SKIP_APT" -eq 0 ]; then
     info "Memasang paket sistem"
-    packages=(python3 python3-venv python3-dev rsync sqlite3 ca-certificates curl)
+    packages=(python3 python3-venv python3-dev rsync sqlite3 ca-certificates curl ntfs-3g)
     [ "$WITH_FFMPEG" -eq 1 ] && packages+=(ffmpeg)
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
@@ -146,6 +146,14 @@ if have_systemd; then
             "$INSTALL_DIR/deploy/${pair%%:*}" >"${pair#*:}"
         chmod 0644 "${pair#*:}"
     done
+    # Disk eksternal: udev memicu penyimpanan-external@<dev>.service saat disk USB dicolok.
+    external_root="$(config_get EXTERNAL_DISKS_ROOT /media/penyimpanan)"
+    install -d -m 0755 "$external_root"
+    sed -e "s|@INSTALL_DIR@|${INSTALL_DIR}|g" "$INSTALL_DIR/deploy/penyimpanan-external@.service" >"$EXTERNAL_UNIT"
+    chmod 0644 "$EXTERNAL_UNIT"
+    install -m 0644 "$INSTALL_DIR/deploy/99-penyimpanan-external.rules" "$EXTERNAL_RULE"
+    udevadm control --reload 2>/dev/null || true
+    ok "disk eksternal: dicolok = otomatis terbaca (read-only) di $external_root"
     systemctl daemon-reload
     systemctl enable "$SERVICE_NAME" >/dev/null 2>&1
     systemctl enable "$(basename "$HELPER_SOCKET_UNIT")" >/dev/null 2>&1

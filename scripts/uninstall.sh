@@ -20,7 +20,7 @@ if have_systemd && [ -f "$UNIT_FILE" ]; then
 fi
 if have_systemd && [ -f "$HELPER_SOCKET_UNIT" ]; then
     systemctl disable --now "$(basename "$HELPER_SOCKET_UNIT")" >/dev/null 2>&1 || true
-    rm -f "$HELPER_SOCKET_UNIT" "$HELPER_SERVICE_UNIT"
+    rm -f "$HELPER_SOCKET_UNIT" "$HELPER_SERVICE_UNIT" "$EXTERNAL_UNIT" "$EXTERNAL_RULE"
     systemctl daemon-reload
     # Disk yang sudah dipasang & entri fstab sengaja dibiarkan (data tidak disentuh).
     ok "helper pemasangan disk dihapus (entri /etc/fstab dibiarkan)"

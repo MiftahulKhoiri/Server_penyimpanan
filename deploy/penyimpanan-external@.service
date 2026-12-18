@@ -1,0 +1,11 @@
+[Unit]
+Description=Disk eksternal %I (read-only) untuk Server_penyimpanan
+BindsTo=dev-%i.device
+After=dev-%i.device
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=@INSTALL_DIR@/scripts/external_mount.sh mount %I
+ExecStop=@INSTALL_DIR@/scripts/external_mount.sh unmount %I
+TimeoutSec=60

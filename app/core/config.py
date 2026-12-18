@@ -131,6 +131,16 @@ class Settings(BaseSettings):
     FFPROBE_PATH: str = "ffprobe"
     MEDIA_TOOL_TIMEOUT_SECONDS: int = Field(30, ge=5, le=600)
 
+    # --- Disk eksternal (HDD/SSD portabel, dibaca langsung) ---
+    # Disk USB yang dicolok di-mount otomatis (read-only) ke <root>/<nama> oleh aturan udev
+    # dari scripts/install_pi.sh; server hanya membaca dan tidak pernah menulis ke sana.
+    EXTERNAL_DISKS_ENABLED: bool = True
+    EXTERNAL_DISKS_ROOT: Path = Path("/media/penyimpanan")
+    # false = hanya admin yang boleh melihat isi disk eksternal.
+    EXTERNAL_DISKS_ALLOW_USERS: bool = False
+    # true = hanya folder yang benar-benar mount point yang dianggap disk (false hanya untuk tes).
+    EXTERNAL_DISKS_REQUIRE_MOUNT: bool = True
+
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
     def _split_origins(cls, value: object) -> object:

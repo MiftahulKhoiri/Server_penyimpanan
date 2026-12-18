@@ -49,6 +49,11 @@ class ApiClient(serverUrl: String, private val tokens: TokenStorage) {
 
     fun thumbnailUrl(fileId: String) = "${baseUrl}media/$fileId/thumbnail"
     fun streamUrl(fileId: String) = "${baseUrl}media/$fileId/stream"
+    private fun enc(value: String) = java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+    fun externalFileUrl(disk: String, path: String) =
+        "${baseUrl}external/disks/${enc(disk)}/file?path=${enc(path)}"
+    fun externalThumbnailUrl(disk: String, path: String) =
+        "${baseUrl}external/disks/${enc(disk)}/thumbnail?path=${enc(path)}"
 
     private fun retrofit(client: OkHttpClient): Retrofit = Retrofit.Builder()
         .baseUrl(baseUrl)

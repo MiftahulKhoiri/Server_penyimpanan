@@ -229,4 +229,21 @@ interface ServerApi {
         @Query("page") page: Int = 1,
         @Query("page_size") pageSize: Int = 50,
     ): ActivityList
+
+    // ---------------- Disk eksternal ----------------
+    @GET("external/disks")
+    suspend fun externalDisks(): ExternalDiskList
+
+    @GET("external/disks/{disk}/entries")
+    suspend fun externalEntries(
+        @Path("disk") disk: String,
+        @Query("path") path: String = "",
+        @Query("sort") sort: String = "name",
+        @Query("order") order: String = "asc",
+        @Query("page") page: Int = 1,
+        @Query("page_size") pageSize: Int = 500,
+    ): ExternalEntryList
+
+    @POST("external/disks/{disk}/import")
+    suspend fun importExternal(@Path("disk") disk: String, @Body body: ExternalImportRequest): FileOut
 }

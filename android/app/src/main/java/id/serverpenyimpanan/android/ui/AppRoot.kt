@@ -39,6 +39,7 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.navArgument
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import id.serverpenyimpanan.android.container
@@ -50,6 +51,8 @@ import id.serverpenyimpanan.android.ui.account.ChangePasswordScreen
 import id.serverpenyimpanan.android.ui.account.SessionsScreen
 import id.serverpenyimpanan.android.ui.admin.AdminScreen
 import id.serverpenyimpanan.android.ui.common.toast
+import id.serverpenyimpanan.android.ui.external.ExternalScreen
+import id.serverpenyimpanan.android.ui.external.UrlPhotoScreen
 import id.serverpenyimpanan.android.ui.files.FilesScreen
 import id.serverpenyimpanan.android.ui.login.LoginScreen
 import id.serverpenyimpanan.android.ui.login.ServerSetupScreen
@@ -156,7 +159,10 @@ private fun MainNav(onChangeServer: () -> Unit) {
         // Layar anak punya Scaffold sendiri; hanya padding bawah (bottom bar) yang diteruskan.
         NavHost(nav, startDestination = startRoute, modifier = Modifier.padding(bottom = padding.calculateBottomPadding())) {
             composable(Tab.FILES.route) {
-                FilesScreen(null, onOpenFolder = { nav.navigate("folder/$it") }, onOpenFile = openFile, onBack = null)
+                FilesScreen(
+                    null, onOpenFolder = { nav.navigate("folder/$it") }, onOpenFile = openFile, onBack = null,
+                    onOpenExternal = { nav.navigate("external") },
+                )
             }
             composable("folder/{id}") { e ->
                 FilesScreen(
@@ -200,6 +206,58 @@ private fun MainNav(onChangeServer: () -> Unit) {
                     onOpenTrash = { nav.navigate("trash") },
                     onOpenAdmin = { nav.navigate("admin") },
                     onChangeServer = onChangeServer,
+                )
+            }
+            composable("external") {
+                ExternalScreen(
+                    disk = null, path = "", title = null,
+                    onOpenDisk = { d, label -> nav.navigate("external/${Uri.encode(d)}?path=&title=${Uri.encode(label)}") },
+                    onOpenFolder = { _, _, _ -> },
+                    onOpenPhoto = { _, _ -> },
+                    onOpenVideo = { _, _ -> },
+                    onBack = { nav.popBackStack() },
+                )
+            }
+            composable(
+                "external/{disk}?path={path}&title={title}",
+                arguments = listOf(
+                    navArgument("path") { defaultValue = "" },
+                    navArgument("title") { defaultValue = "" },
+                ),
+            ) { e ->
+                val disk = e.arguments?.getString("disk").orEmpty()
+                ExternalScreen(
+                    disk = disk,
+                    path = e.arguments?.getString("path").orEmpty(),
+                    title = e.arguments?.getString("title")?.ifBlank { null },
+                    onOpenDisk = { _, _ -> },
+                    onOpenFolder = { d, p, name ->
+                        nav.navigate("external/${Uri.encode(d)}?path=${Uri.encode(p)}&title=${Uri.encode(name)}")
+                    },
+                    onOpenPhoto = { url, t -> nav.navigate("urlphoto?url=${Uri.encode(url)}&title=${Uri.encode(t)}") },
+                    onOpenVideo = { url, t -> nav.navigate("urlvideo?url=${Uri.encode(url)}&title=${Uri.encode(t)}") },
+                    onBack = { nav.popBackStack() },
+                )
+            }
+            composable(
+                "urlphoto?url={url}&title={title}",
+                arguments = listOf(navArgument("url") { defaultValue = "" }, navArgument("title") { defaultValue = "" }),
+            ) { e ->
+                UrlPhotoScreen(
+                    url = e.arguments?.getString("url").orEmpty(),
+                    title = e.arguments?.getString("title").orEmpty(),
+                    onBack = { nav.popBackStack() },
+                )
+            }
+            composable(
+                "urlvideo?url={url}&title={title}",
+                arguments = listOf(navArgument("url") { defaultValue = "" }, navArgument("title") { defaultValue = "" }),
+            ) { e ->
+                VideoPlayerScreen(
+                    fileId = "",
+                    title = e.arguments?.getString("title").orEmpty(),
+                    onBack = { nav.popBackStack() },
+                    url = e.arguments?.getString("url").orEmpty(),
                 )
             }
             composable("sessions") { SessionsScreen(onBack = { nav.popBackStack() }) }

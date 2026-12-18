@@ -39,15 +39,15 @@ import id.serverpenyimpanan.android.container
  */
 @OptIn(UnstableApi::class)
 @Composable
-fun VideoPlayerScreen(fileId: String, title: String, onBack: () -> Unit) {
+fun VideoPlayerScreen(fileId: String, title: String, onBack: () -> Unit, url: String? = null) {
     val context = LocalContext.current
     val container = context.container
-    val player = remember(fileId) {
+    val player = remember(fileId, url) {
         val dataSource = OkHttpDataSource.Factory(container.okHttp())
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
             .build().apply {
-                setMediaItem(MediaItem.fromUri(container.client().streamUrl(fileId)))
+                setMediaItem(MediaItem.fromUri(url ?: container.client().streamUrl(fileId)))
                 prepare()
                 playWhenReady = true
             }

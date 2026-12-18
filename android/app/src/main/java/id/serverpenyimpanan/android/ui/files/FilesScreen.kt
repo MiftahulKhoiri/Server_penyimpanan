@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -138,6 +139,7 @@ fun FilesScreen(
     onOpenFolder: (String) -> Unit,
     onOpenFile: (FileOut) -> Unit,
     onBack: (() -> Unit)?,
+    onOpenExternal: (() -> Unit)? = null,
 ) {
     val vm = appViewModel(key = "files-${folderId ?: "root"}") { FilesViewModel(it, folderId) }
     val state = vm.state
@@ -219,6 +221,9 @@ fun FilesScreen(
                                 )
                             }
                         }
+                    }
+                    if (onOpenExternal != null && !searching) {
+                        IconButton(onClick = onOpenExternal) { Icon(Icons.Filled.Usb, "Disk eksternal (HDD/SSD)") }
                     }
                     IconButton(onClick = { settings.setFileLayout(layout.next()) }) {
                         Icon(

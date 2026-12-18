@@ -417,6 +417,24 @@ apa pun tidak dimuat utuh ke RAM. Access token berlaku 15 menit: untuk video pan
 `DataSource` dengan token baru setelah refresh, atau gunakan `OkHttpDataSource` dengan
 `Authenticator` dari bagian 2.
 
+### Disk eksternal (HDD/SSD portabel)
+
+Disk USB yang dicolok ke server di-mount otomatis **read-only** ke `/media/penyimpanan/<nama>`
+(aturan udev dari `scripts/install_pi.sh`; NTFS, exFAT, FAT32, ext4). Isinya dibaca langsung,
+tidak diindeks ke database, dan server tidak pernah menulis ke disk itu. Disk yang dicabut
+otomatis hilang dari daftar. Default hanya admin (`EXTERNAL_DISKS_ALLOW_USERS=false`).
+
+| Method | Path | Keterangan |
+|---|---|---|
+| GET | `/external/disks` | Disk yang sedang tercolok: `id`, `label`, `filesystem`, `total_bytes`, `free_bytes`, `read_only` |
+| GET | `/external/disks/{disk_id}/entries` | Isi folder: `path` (relatif, kosong = akar), `sort` = `name`/`size`/`modified`, `order`, `page`, `page_size` (maks 500). Folder selalu di atas; folder sistem dan symlink keluar disk disembunyikan |
+| GET | `/external/disks/{disk_id}/file` | Isi file (`path`), mendukung `Range`; `download=true` untuk `attachment` |
+| GET | `/external/disks/{disk_id}/thumbnail` | Thumbnail JPEG foto/video (`path`), di-cache di SSD dengan `ETag` |
+| POST | `/external/disks/{disk_id}/import` | `{"path": "...", "folder_id": null}` → salin file ke penyimpanan server, balas `FileOut` (201) |
+
+Error khusus: `404 disk_not_found` (disk dicabut), `404 path_not_found`, `422 invalid_path`
+(path keluar disk), `422 not_a_directory` / `not_a_file`, `403 permission_denied` (izin baca).
+
 ---
 
 ## 6. Trash (recycle bin)
@@ -578,6 +596,9 @@ saat menerima `503`.
 | 404 | `file_not_found`, `folder_not_found`, `upload_not_found`, `trash_item_not_found`, `session_not_found`, `user_not_found`, `backup_job_not_found`, `not_found` | Tidak ada, atau milik pengguna lain |
 | 404 | `file_data_missing` | Catatan file ada tetapi data fisiknya hilang di SSD (hubungi admin; bisa dipulihkan dari backup) |
 | 404 | `thumbnail_unavailable` | Tidak ada thumbnail untuk file ini |
+| 404 | `disk_not_found`, `path_not_found` | Disk eksternal dicabut / file atau folder tidak ada di disk |
+| 403 | `permission_denied` | Server tidak punya izin membaca folder di disk eksternal |
+| 422 | `invalid_path`, `not_a_directory`, `not_a_file` | Path disk eksternal tidak valid / jenisnya salah |
 | 404 | `partition_not_found` | Partisi yang dipilih tidak ada lagi (disk dicabut?) |
 | 405 | `method_not_allowed` | Method HTTP salah |
 | 409 | `name_conflict`, `folder_cycle` | Nama sudah dipakai / folder ke dalam dirinya sendiri |
@@ -646,6 +667,11 @@ saat menerima `503`.
 | GET | `/api/v1/media/{file_id}` | user |
 | GET | `/api/v1/media/{file_id}/stream` | user |
 | GET | `/api/v1/media/{file_id}/thumbnail` | user |
+| GET | `/api/v1/external/disks` | admin* |
+| GET | `/api/v1/external/disks/{disk_id}/entries` | admin* |
+| GET | `/api/v1/external/disks/{disk_id}/file` | admin* |
+| GET | `/api/v1/external/disks/{disk_id}/thumbnail` | admin* |
+| POST | `/api/v1/external/disks/{disk_id}/import` | admin* |
 | GET | `/api/v1/storage/status` | user |
 | GET | `/api/v1/storage/ssd` | admin |
 | GET | `/api/v1/storage/hdd` | admin |
@@ -672,6 +698,8 @@ saat menerima `503`.
 | GET | `/api/v1/system/health` | publik |
 | GET | `/api/v1/system/status` | admin |
 | GET | `/api/v1/system/statistics` | admin |
+
+\* admin, atau semua pengguna bila `EXTERNAL_DISKS_ALLOW_USERS=true`.
 
 ## 12. Batas default (bisa diubah admin server)
 

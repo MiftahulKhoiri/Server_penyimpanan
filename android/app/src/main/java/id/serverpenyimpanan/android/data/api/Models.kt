@@ -439,3 +439,44 @@ data class SetupActionOut(val detail: String, val restarting: Boolean, val job: 
 
 @Serializable
 data class SetupJobResponse(val job: SetupJobOut? = null)
+
+// ---------------- Disk eksternal ----------------
+@Serializable
+data class ExternalDisk(
+    val id: String,
+    val label: String,
+    val filesystem: String? = null,
+    val totalBytes: Long? = null,
+    val freeBytes: Long? = null,
+    val readOnly: Boolean = true,
+)
+
+@Serializable
+data class ExternalDiskList(val items: List<ExternalDisk>)
+
+@Serializable
+data class ExternalEntry(
+    val name: String,
+    val path: String,
+    val isDir: Boolean,
+    val sizeBytes: Long? = null,
+    val modifiedAt: String? = null,
+    val mimeType: String? = null,
+    val mediaType: String? = null,
+) {
+    val isImage: Boolean get() = mediaType == "image" && mimeType != "image/svg+xml"
+    val isVideo: Boolean get() = mediaType == "video" || mediaType == "audio"
+}
+
+@Serializable
+data class ExternalEntryList(
+    val disk: ExternalDisk,
+    val path: String,
+    val items: List<ExternalEntry>,
+    val total: Int,
+    val page: Int,
+    val pageSize: Int,
+)
+
+@Serializable
+data class ExternalImportRequest(val path: String, val folderId: String? = null)

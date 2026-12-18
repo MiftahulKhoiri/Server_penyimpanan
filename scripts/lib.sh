@@ -12,6 +12,9 @@ UNIT_FILE="${UNIT_FILE:-/etc/systemd/system/${SERVICE_NAME}.service}"
 HELPER_NAME="${HELPER_NAME:-${SERVICE_NAME}-storage}"
 HELPER_SOCKET_UNIT="${HELPER_SOCKET_UNIT:-/etc/systemd/system/${HELPER_NAME}.socket}"
 HELPER_SERVICE_UNIT="${HELPER_SERVICE_UNIT:-/etc/systemd/system/${HELPER_NAME}@.service}"
+# Disk eksternal (HDD/SSD portabel): mount otomatis read-only saat dicolok.
+EXTERNAL_UNIT="${EXTERNAL_UNIT:-/etc/systemd/system/penyimpanan-external@.service}"
+EXTERNAL_RULE="${EXTERNAL_RULE:-/etc/udev/rules.d/99-penyimpanan-external.rules}"
 
 info() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 ok() { printf '\033[1;32m OK\033[0m %s\n' "$*"; }

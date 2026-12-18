@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Mount / lepas disk USB untuk fitur "Disk eksternal" (dipanggil penyimpanan-external@.service).
+#
+#   external_mount.sh mount   sdb1
+#   external_mount.sh unmount sdb1
+#
+# Aman: selalu READ-ONLY, tidak pernah memformat/menulis. Disk yang sudah ter-mount di tempat
+# lain atau tercatat di /etc/fstab (mis. HDD backup) dilewati.
+set -euo pipefail
+
+ROOT="${EXTERNAL_DISKS_ROOT:-/media/penyimpanan}"
+STATE_DIR=/run/penyimpanan-external
+SERVICE_USER="${SERVICE_USER:-penyimpanan}"
+action="${1:?mount|unmount}"
+kname="${2:?nama perangkat}"
+case "$kname" in *[!A-Za-z0-9_-]*) echo "nama perangkat tidak valid: $kname" >&2; exit 1 ;; esac
+dev="/dev/$kname"
+state="$STATE_DIR/$kname"
+
+log() { echo "external_mount: $*"; logger -t penyimpanan-external -- "$*" 2>/dev/null || true; }
+
+do_unmount() {
+    [ -f "$state" ] || exit 0
+    mp="$(cat "$state")"
+    case "$mp" in "$ROOT"/*) ;; *) rm -f "$state"; exit 0 ;; esac
+    if mountpoint -q "$mp"; then
+        umount "$mp" 2>/dev/null || umount -l "$mp" || true
+    fi
+    rmdir "$mp" 2>/dev/null || true
+    rm -f "$state"
+    log "dilepas: $dev dari $mp"
+}
+
+do_mount() {
+    [ -b "$dev" ] || { log "$dev tidak ada"; exit 0; }
+    if findmnt -rn -S "$dev" >/dev/null 2>&1; then
+        log "$dev sudah ter-mount di tempat lain, dilewati"; exit 0
+    fi
+    fstype="$(blkid -o value -s TYPE "$dev" 2>/dev/null || true)"
+    uuid="$(blkid -o value -s UUID "$dev" 2>/dev/null || true)"
+    label="$(blkid -o value -s LABEL "$dev" 2>/dev/null || true)"
+    if [ -n "$uuid" ] && grep -Eq "^[[:space:]]*UUID=\"?${uuid}\"?[[:space:]]" /etc/fstab; then
+        log "$dev ($uuid) tercatat di /etc/fstab, dilewati"; exit 0
+    fi
+    gid="$(getent group "$SERVICE_USER" | cut -d: -f3 || true)"
+    gid="${gid:-0}"
+    base="ro,nosuid,nodev,noexec,noatime"
+    case "$fstype" in
+        ntfs)
+            types=(ntfs3 ntfs-3g)
+            opts="$base,uid=0,gid=$gid,umask=0022" ;;
+        exfat|vfat)
+            types=("$fstype")
+            opts="$base,uid=0,gid=$gid,umask=0022" ;;
+        ext2|ext3|ext4|xfs|btrfs|f2fs)
+            types=("$fstype")
+            opts="$base" ;;
+        *)
+            log "$dev: filesystem '$fstype' tidak didukung, dilewati"; exit 0 ;;
+    esac
+
+    # Nama folder dari label (atau UUID / nama perangkat), hanya huruf, angka, . _ -
+    name="$(printf '%s' "${label:-${uuid:-$kname}}" | tr -c 'A-Za-z0-9._-' '_' | sed -e 's/^[._-]*//' | cut -c1-48)"
+    name="${name:-$kname}"
+    mp="$ROOT/$name"
+    n=2
+    while [ -e "$mp" ] && { mountpoint -q "$mp" || [ -n "$(ls -A "$mp" 2>/dev/null)" ]; }; do
+        mp="$ROOT/${name}_$n"; n=$((n + 1))
+    done
+    install -d -m 0755 "$ROOT" "$mp" "$STATE_DIR"
+
+    for t in "${types[@]}"; do
+        if mount -t "$t" -o "$opts" "$dev" "$mp" 2>/dev/null; then
+            printf '%s\n' "$mp" >"$state"
+            log "terpasang: $dev ($fstype) di $mp (read-only)"
+            exit 0
+        fi
+    done
+    rmdir "$mp" 2>/dev/null || true
+    log "gagal me-mount $dev ($fstype)"
+    exit 1
+}
+
+case "$action" in
+    mount) do_mount ;;
+    unmount) do_unmount ;;
+    *) echo "aksi tidak dikenal: $action" >&2; exit 2 ;;
+esac
