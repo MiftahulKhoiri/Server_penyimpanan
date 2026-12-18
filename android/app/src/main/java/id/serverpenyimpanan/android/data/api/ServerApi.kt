@@ -52,7 +52,14 @@ interface ServerApi {
         @Query("order") order: String = "asc",
         @Query("page") page: Int = 1,
         @Query("page_size") pageSize: Int = 100,
+        @Query("category") category: String? = null,
     ): FileList
+
+    @GET("files/categories")
+    suspend fun categories(): CategoryList
+
+    @PUT("files/{id}/favorite")
+    suspend fun setFavorite(@Path("id") id: String, @Body body: FavoriteRequest): FileOut
 
     @POST("files")
     suspend fun uploadSimple(
@@ -255,4 +262,27 @@ interface ServerApi {
 
     @POST("external/disks/{disk}/import")
     suspend fun importExternal(@Path("disk") disk: String, @Body body: ExternalImportRequest): FileOut
+
+    @POST("external/disks/{disk}/folders")
+    suspend fun externalCreateFolder(@Path("disk") disk: String, @Body body: ExternalFolderCreate): ExternalEntry
+
+    @PATCH("external/disks/{disk}/rename")
+    suspend fun externalRename(@Path("disk") disk: String, @Body body: ExternalRenameRequest): ExternalEntry
+
+    @POST("external/disks/{disk}/delete")
+    suspend fun externalDelete(@Path("disk") disk: String, @Body body: ExternalPathRequest): MessageResponse
+
+    @POST("external/disks/{disk}/upload")
+    suspend fun externalUpload(
+        @Path("disk") disk: String,
+        @Query("filename") filename: String,
+        @Query("path") path: String,
+        @Body body: RequestBody,
+    ): ExternalEntry
+
+    @POST("external/disks/{disk}/export")
+    suspend fun externalExport(@Path("disk") disk: String, @Body body: ExternalExportRequest): ExternalEntry
+
+    @POST("external/disks/{disk}/eject")
+    suspend fun externalEject(@Path("disk") disk: String): ExternalEjectOut
 }

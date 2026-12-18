@@ -1,9 +1,15 @@
 package id.serverpenyimpanan.android.ui.external
 
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -15,18 +21,28 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DriveFileRenameOutline
+import androidx.compose.material.icons.filled.Eject
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.UsbOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,7 +71,10 @@ import id.serverpenyimpanan.android.container
 import id.serverpenyimpanan.android.data.api.ApiException
 import id.serverpenyimpanan.android.data.api.ExternalDisk
 import id.serverpenyimpanan.android.data.api.ExternalEntry
+import id.serverpenyimpanan.android.data.api.ExternalFolderCreate
 import id.serverpenyimpanan.android.data.api.ExternalImportRequest
+import id.serverpenyimpanan.android.data.api.ExternalPathRequest
+import id.serverpenyimpanan.android.data.api.ExternalRenameRequest
 import id.serverpenyimpanan.android.data.api.apiCall
 import id.serverpenyimpanan.android.ui.common.EmptyBox
 import id.serverpenyimpanan.android.ui.common.ErrorBox
@@ -64,9 +83,47 @@ import id.serverpenyimpanan.android.ui.common.LoadingBox
 import id.serverpenyimpanan.android.ui.common.appViewModel
 import id.serverpenyimpanan.android.ui.common.formatBytes
 import id.serverpenyimpanan.android.ui.common.toast
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody
+import okio.BufferedSink
+import okio.source
 
-/** Disk eksternal: daftar disk (disk == null) atau isi satu folder di disk. Hanya baca. */
+private val OCTET = "application/octet-stream".toMediaType()
+
+/** Isi file dari Uri dikirim apa adanya (streaming, tidak dimuat utuh ke RAM). */
+private class UriRequestBody(private val context: Context, private val uri: Uri, private val length: Long) : RequestBody() {
+    override fun contentType(): MediaType = OCTET
+    override fun contentLength(): Long = length
+    override fun writeTo(sink: BufferedSink) {
+        val input = context.contentResolver.openInputStream(uri) ?: error("File tidak bisa dibuka")
+        input.source().use { sink.writeAll(it) }
+    }
+}
+
+private fun queryNameAndSize(context: Context, uri: Uri): Pair<String, Long>? {
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+        if (c.moveToFirst()) {
+            val name = c.getString(0) ?: return null
+            val size = if (c.isNull(1)) -1L else c.getLong(1)
+            if (size >= 0) return name to size
+        }
+    }
+    return null
+}
+
+/** Lepas dengan aman lewat server. Mengembalikan pesan untuk pengguna. */
+suspend fun ejectExternalDisk(app: AppContainer, diskId: String, label: String): Pair<Boolean, String> = try {
+    apiCall { app.client().api.externalEject(diskId) }
+    true to "\"$label\" sudah aman dicabut"
+} catch (e: ApiException) {
+    false to (e.message ?: "Gagal melepas disk")
+}
+
+/** Disk eksternal: daftar disk (disk == null) atau isi satu folder di disk. Baca, tulis, hapus. */
 class ExternalViewModel(private val app: AppContainer, val disk: String?, val path: String) : ViewModel() {
     var disks by mutableStateOf<Load<List<ExternalDisk>>>(Load.Loading)
         private set
@@ -74,7 +131,10 @@ class ExternalViewModel(private val app: AppContainer, val disk: String?, val pa
         private set
     var refreshing by mutableStateOf(false)
         private set
-    var importing by mutableStateOf<String?>(null)
+    /** Teks proses yang sedang berjalan (mis. "Mengunggah a.jpg"), null = tidak ada. */
+    var busy by mutableStateOf<String?>(null)
+        private set
+    var readOnly by mutableStateOf(false)
         private set
 
     init { refresh() }
@@ -87,7 +147,9 @@ class ExternalViewModel(private val app: AppContainer, val disk: String?, val pa
                 disks = try { Load.Ready(apiCall { api.externalDisks() }.items) } catch (e: ApiException) { Load.Failed(e) }
             } else {
                 entries = try {
-                    Load.Ready(apiCall { api.externalEntries(disk, path) }.items)
+                    val out = apiCall { api.externalEntries(disk, path) }
+                    readOnly = out.disk.readOnly
+                    Load.Ready(out.items)
                 } catch (e: ApiException) {
                     Load.Failed(e)
                 }
@@ -96,18 +158,76 @@ class ExternalViewModel(private val app: AppContainer, val disk: String?, val pa
         }
     }
 
+    private fun launchOp(label: String, onDone: (String) -> Unit, block: suspend () -> String) {
+        busy = label
+        viewModelScope.launch {
+            val msg = try { block() } catch (e: ApiException) { e.message ?: "Gagal" } catch (e: Exception) { e.message ?: "Gagal" }
+            busy = null
+            onDone(msg)
+            refresh()
+        }
+    }
+
     fun importToServer(entry: ExternalEntry, onDone: (String) -> Unit) {
         val d = disk ?: return
-        importing = entry.name
-        viewModelScope.launch {
-            val msg = try {
-                val out = apiCall { app.client().api.importExternal(d, ExternalImportRequest(entry.path)) }
-                "Disalin ke server sebagai \"${out.name}\""
-            } catch (e: ApiException) {
-                e.message ?: "Gagal menyalin"
+        launchOp("Menyalin ${entry.name} ke server", onDone) {
+            val out = apiCall { app.client().transferApi.importExternal(d, ExternalImportRequest(entry.path)) }
+            "Disalin ke server sebagai \"${out.name}\""
+        }
+    }
+
+    fun createFolder(name: String, onDone: (String) -> Unit) {
+        val d = disk ?: return
+        launchOp("Membuat folder", onDone) {
+            apiCall { app.client().api.externalCreateFolder(d, ExternalFolderCreate(path, name.trim())) }
+            "Folder \"${name.trim()}\" dibuat"
+        }
+    }
+
+    fun rename(entry: ExternalEntry, newName: String, onDone: (String) -> Unit) {
+        val d = disk ?: return
+        launchOp("Mengganti nama", onDone) {
+            apiCall { app.client().api.externalRename(d, ExternalRenameRequest(entry.path, newName.trim())) }
+            "Nama diganti"
+        }
+    }
+
+    fun delete(entry: ExternalEntry, onDone: (String) -> Unit) {
+        val d = disk ?: return
+        launchOp("Menghapus ${entry.name}", onDone) {
+            apiCall { app.client().api.externalDelete(d, ExternalPathRequest(entry.path)) }
+            "\"${entry.name}\" dihapus dari disk"
+        }
+    }
+
+    fun upload(uris: List<Uri>, context: Context, onDone: (String) -> Unit) {
+        val d = disk ?: return
+        val ctx = context.applicationContext
+        launchOp("Mengunggah ${uris.size} file ke disk", onDone) {
+            var ok = 0
+            var lastError: String? = null
+            for (uri in uris) {
+                val info = withContext(Dispatchers.IO) { queryNameAndSize(ctx, uri) }
+                if (info == null) { lastError = "Ukuran file tidak diketahui"; continue }
+                busy = "Mengunggah ${info.first}"
+                try {
+                    apiCall { app.client().transferApi.externalUpload(d, info.first, path, UriRequestBody(ctx, uri, info.second)) }
+                    ok++
+                } catch (e: ApiException) {
+                    lastError = e.message
+                }
             }
-            importing = null
-            onDone(msg)
+            if (lastError == null) "$ok file diunggah ke disk" else "$ok dari ${uris.size} file diunggah. $lastError"
+        }
+    }
+
+    fun eject(diskId: String, label: String, onDone: (Boolean, String) -> Unit) {
+        busy = "Melepas $label dengan aman"
+        viewModelScope.launch {
+            val (ok, msg) = ejectExternalDisk(app, diskId, label)
+            busy = null
+            onDone(ok, msg)
+            if (disk == null) refresh()
         }
     }
 }
@@ -118,6 +238,18 @@ private fun iconFor(e: ExternalEntry): ImageVector = when {
     e.mediaType == "video" -> Icons.Filled.Movie
     e.mediaType == "audio" -> Icons.Filled.Audiotrack
     else -> Icons.AutoMirrored.Filled.InsertDriveFile
+}
+
+@Composable
+private fun NameDialog(title: String, initial: String, confirm: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+    var text by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, label = { Text("Nama") }) },
+        confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { onConfirm(text) }) { Text(confirm) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -131,11 +263,22 @@ fun ExternalScreen(
     onOpenPhoto: (url: String, title: String) -> Unit,
     onOpenVideo: (url: String, title: String) -> Unit,
     onBack: () -> Unit,
+    onEjected: () -> Unit = onBack,
 ) {
     val vm = appViewModel(key = "external-${disk ?: ""}-$path") { ExternalViewModel(it, disk, path) }
     val context = LocalContext.current
     val client = context.container.client()
-    var confirm by remember { mutableStateOf<ExternalEntry?>(null) }
+    var menuFor by remember { mutableStateOf<ExternalEntry?>(null) }
+    var importAsk by remember { mutableStateOf<ExternalEntry?>(null) }
+    var renameFor by remember { mutableStateOf<ExternalEntry?>(null) }
+    var deleteFor by remember { mutableStateOf<ExternalEntry?>(null) }
+    var newFolder by remember { mutableStateOf(false) }
+    var ejectAsk by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val toast: (String) -> Unit = { context.toast(it) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) vm.upload(uris, context, toast)
+    }
+    val writable = !vm.readOnly && vm.busy == null
 
     Scaffold(
         topBar = {
@@ -144,6 +287,15 @@ fun ExternalScreen(
                     Text(title ?: "Disk eksternal", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali") } },
+                actions = {
+                    if (disk != null) {
+                        IconButton(enabled = writable, onClick = { newFolder = true }) { Icon(Icons.Filled.CreateNewFolder, "Folder baru") }
+                        IconButton(enabled = writable, onClick = { picker.launch(arrayOf("*/*")) }) { Icon(Icons.Filled.Upload, "Unggah ke disk") }
+                        IconButton(enabled = vm.busy == null, onClick = { ejectAsk = disk to (title ?: disk) }) {
+                            Icon(Icons.Filled.Eject, "Lepas dengan aman")
+                        }
+                    }
+                },
             )
         },
     ) { padding ->
@@ -172,6 +324,11 @@ fun ExternalScreen(
                                             )
                                         },
                                         leadingContent = { Icon(Icons.Filled.Usb, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp)) },
+                                        trailingContent = {
+                                            IconButton(enabled = vm.busy == null, onClick = { ejectAsk = item.id to item.label }) {
+                                                Icon(Icons.Filled.Eject, "Lepas dengan aman")
+                                            }
+                                        },
                                         modifier = Modifier.combinedClickable(onClick = { onOpenDisk(item.id, item.label) }),
                                     )
                                 }
@@ -183,7 +340,7 @@ fun ExternalScreen(
                         Load.Loading -> LoadingBox()
                         is Load.Failed -> ErrorBox(e.error.message ?: "Gagal memuat", onRetry = vm::refresh)
                         is Load.Ready -> if (e.data.isEmpty()) {
-                            EmptyBox(Icons.Filled.Folder, "Folder ini kosong")
+                            EmptyBox(Icons.Filled.Folder, "Folder ini kosong.\nKetuk ikon unggah di atas untuk menambah file.")
                         } else {
                             LazyColumn(Modifier.fillMaxSize()) {
                                 items(e.data, key = { it.path }) { item ->
@@ -206,16 +363,43 @@ fun ExternalScreen(
                                                 }
                                             }
                                         },
+                                        trailingContent = {
+                                            Box {
+                                                IconButton(onClick = { menuFor = item }) { Icon(Icons.Filled.MoreVert, "Menu") }
+                                                DropdownMenu(expanded = menuFor == item, onDismissRequest = { menuFor = null }) {
+                                                    if (!item.isDir) {
+                                                        DropdownMenuItem(
+                                                            text = { Text("Salin ke server") },
+                                                            leadingIcon = { Icon(Icons.Filled.CloudUpload, null) },
+                                                            enabled = vm.busy == null,
+                                                            onClick = { menuFor = null; importAsk = item },
+                                                        )
+                                                    }
+                                                    DropdownMenuItem(
+                                                        text = { Text("Ganti nama") },
+                                                        leadingIcon = { Icon(Icons.Filled.DriveFileRenameOutline, null) },
+                                                        enabled = writable,
+                                                        onClick = { menuFor = null; renameFor = item },
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text("Hapus") },
+                                                        leadingIcon = { Icon(Icons.Filled.Delete, null) },
+                                                        enabled = writable,
+                                                        onClick = { menuFor = null; deleteFor = item },
+                                                    )
+                                                }
+                                            }
+                                        },
                                         modifier = Modifier.combinedClickable(
                                             onClick = {
                                                 when {
                                                     item.isDir -> onOpenFolder(disk, item.path, item.name)
                                                     item.isImage -> onOpenPhoto(client.externalFileUrl(disk, item.path), item.name)
                                                     item.isVideo -> onOpenVideo(client.externalFileUrl(disk, item.path), item.name)
-                                                    else -> confirm = item
+                                                    else -> menuFor = item
                                                 }
                                             },
-                                            onLongClick = { if (!item.isDir) confirm = item },
+                                            onLongClick = { menuFor = item },
                                         ),
                                     )
                                 }
@@ -224,27 +408,74 @@ fun ExternalScreen(
                     }
                 }
             }
-            if (vm.importing != null) {
-                LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
+            vm.busy?.let { label ->
+                Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+                }
             }
         }
     }
 
-    confirm?.let { item ->
+    importAsk?.let { item ->
         AlertDialog(
-            onDismissRequest = { confirm = null },
+            onDismissRequest = { importAsk = null },
             title = { Text(item.name) },
             text = {
-                Text("Salin file ini (${formatBytes(item.sizeBytes ?: 0)}) ke penyimpanan server? File asli di disk tidak diubah. Setelah disalin, file bisa dibuka dan diunduh dari Berkas.")
+                Text("Salin file ini (${formatBytes(item.sizeBytes ?: 0)}) ke penyimpanan server? File asli di disk tidak diubah.")
             },
             confirmButton = {
-                TextButton(onClick = {
-                    confirm = null
-                    context.toast("Menyalin \"${item.name}\" ke server…")
-                    vm.importToServer(item) { context.toast(it) }
-                }) { Text("Salin ke server") }
+                TextButton(onClick = { importAsk = null; vm.importToServer(item, toast) }) { Text("Salin ke server") }
             },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Batal") } },
+            dismissButton = { TextButton(onClick = { importAsk = null }) { Text("Batal") } },
+        )
+    }
+    if (newFolder) {
+        NameDialog("Folder baru", "", "Buat", onDismiss = { newFolder = false }) { name ->
+            newFolder = false
+            vm.createFolder(name, toast)
+        }
+    }
+    renameFor?.let { item ->
+        NameDialog("Ganti nama", item.name, "Simpan", onDismiss = { renameFor = null }) { name ->
+            renameFor = null
+            vm.rename(item, name, toast)
+        }
+    }
+    deleteFor?.let { item ->
+        AlertDialog(
+            onDismissRequest = { deleteFor = null },
+            title = { Text("Hapus permanen?") },
+            text = {
+                Text(
+                    if (item.isDir) "Folder \"${item.name}\" beserta seluruh isinya akan dihapus dari disk. Tidak masuk sampah dan tidak bisa dikembalikan."
+                    else "\"${item.name}\" akan dihapus dari disk. Tidak masuk sampah dan tidak bisa dikembalikan.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { deleteFor = null; vm.delete(item, toast) }) {
+                    Text("Hapus", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { deleteFor = null }) { Text("Batal") } },
+        )
+    }
+    ejectAsk?.let { (id, label) ->
+        AlertDialog(
+            onDismissRequest = { ejectAsk = null },
+            icon = { Icon(Icons.Filled.Eject, null) },
+            title = { Text("Lepas dengan aman?") },
+            text = { Text("Semua data akan ditulis ke \"$label\" lalu disk dilepas. Cabut kabel disk setelah muncul pesan aman dicabut.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    ejectAsk = null
+                    vm.eject(id, label) { ok, msg ->
+                        toast(msg)
+                        if (ok && disk != null) onEjected()
+                    }
+                }) { Text("Lepas") }
+            },
+            dismissButton = { TextButton(onClick = { ejectAsk = null }) { Text("Batal") } },
         )
     }
 }

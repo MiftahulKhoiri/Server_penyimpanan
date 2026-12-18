@@ -140,8 +140,10 @@ fun FilesScreen(
     onOpenFile: (FileOut) -> Unit,
     onBack: (() -> Unit)?,
     onOpenExternal: (() -> Unit)? = null,
+    category: String? = null,
+    categoryTitle: String? = null,
 ) {
-    val vm = appViewModel(key = "files-${folderId ?: "root"}") { FilesViewModel(it, folderId) }
+    val vm = appViewModel(key = "files-${category?.let { "cat-$it" } ?: folderId ?: "root"}") { FilesViewModel(it, folderId, category) }
     val state = vm.state
     val context = LocalContext.current
     val client = context.container.client()
@@ -168,7 +170,7 @@ fun FilesScreen(
         }
     }
 
-    val title = state.detail?.name ?: "Berkas"
+    val title = categoryTitle ?: state.detail?.name ?: "Berkas"
     Scaffold(
         topBar = {
             TopAppBar(
@@ -235,7 +237,7 @@ fun FilesScreen(
             )
         },
         floatingActionButton = {
-            Box {
+            if (category == null) Box {
                 FloatingActionButton(onClick = { addMenu = true }) { Icon(Icons.Filled.Add, "Tambah") }
                 DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
                     DropdownMenuItem(
@@ -261,7 +263,7 @@ fun FilesScreen(
                     ErrorBox(error.message ?: "Gagal memuat", onRetry = vm::refresh)
                 else -> PullToRefreshBox(isRefreshing = state.loading, onRefresh = vm::refresh) {
                     if (state.folders.isEmpty() && state.files.isEmpty()) {
-                        EmptyBox(Icons.Filled.FolderOpen, if (vm.query.isNotBlank()) "Tidak ada hasil untuk \"${vm.query}\"" else "Folder ini kosong")
+                        EmptyBox(Icons.Filled.FolderOpen, when { vm.query.isNotBlank() -> "Tidak ada hasil untuk \"${vm.query}\""; category != null -> "Belum ada file di kategori ini"; else -> "Folder ini kosong" })
                     } else {
                         val openFolderMenu: (FolderOut) -> Unit = { pending = Pending.FolderMenu(it) }
                         val openFileMenu: (FileOut) -> Unit = { pending = Pending.FileMenu(it) }
@@ -369,6 +371,7 @@ fun FilesScreen(
                 "Ganti nama" to { pending = Pending.RenameFile(p.file) },
                 "Pindahkan" to { pending = Pending.MoveFile(p.file) },
                 "Salin" to { pending = Pending.CopyFile(p.file) },
+                (if (p.file.isFavorite) "Hapus dari Favorit" else "Tambah ke Favorit") to { vm.toggleFavorite(p.file) },
                 "Info" to { pending = Pending.Info(p.file) },
                 "Hapus" to { pending = Pending.DeleteFile(p.file) },
             ),

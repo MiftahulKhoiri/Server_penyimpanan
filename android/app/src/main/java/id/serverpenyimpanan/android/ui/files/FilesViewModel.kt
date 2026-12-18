@@ -10,7 +10,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.serverpenyimpanan.android.AppContainer
 import id.serverpenyimpanan.android.data.api.ApiException
+import id.serverpenyimpanan.android.data.api.CategoryOut
 import id.serverpenyimpanan.android.data.api.CopyFileRequest
+import id.serverpenyimpanan.android.data.api.FavoriteRequest
 import id.serverpenyimpanan.android.data.api.FileOut
 import id.serverpenyimpanan.android.data.api.FolderCreate
 import id.serverpenyimpanan.android.data.api.FolderDetail
@@ -50,7 +52,11 @@ data class FilesState(
     val loadingMore: Boolean = false,
 )
 
-class FilesViewModel(private val app: AppContainer, val folderId: String?) : ViewModel() {
+class FilesViewModel(private val app: AppContainer, val folderId: String?, val category: String? = null) : ViewModel() {
+    /** Kategori jenis file untuk ditampilkan di atas root Berkas (null = tidak ditampilkan). */
+    var categories by mutableStateOf<List<CategoryOut>>(emptyList())
+        private set
+
     var state by mutableStateOf(FilesState())
         private set
     var query by mutableStateOf("")
@@ -74,7 +80,7 @@ class FilesViewModel(private val app: AppContainer, val folderId: String?) : Vie
                     val searching = query.isNotBlank()
                     val detail = folderId?.let { async { apiCall { api.getFolder(it) } } }
                     val folders = async {
-                        if (searching) emptyList() else apiCall { api.listFolders(folderId) }
+                        if (searching || category != null) emptyList() else apiCall { api.listFolders(folderId) }
                     }
                     val files = async {
                         apiCall {
@@ -82,8 +88,12 @@ class FilesViewModel(private val app: AppContainer, val folderId: String?) : Vie
                                 folderId = if (searching) null else folderId,
                                 query = query.ifBlank { null },
                                 sort = sort.field, order = sort.order, page = 1, pageSize = PAGE,
+                                category = category,
                             )
                         }
+                    }
+                    if (folderId == null && category == null) {
+                        launch { categories = runCatching { apiCall { api.categories() }.items }.getOrDefault(categories) }
                     }
                     val list = files.await()
                     state = FilesState(
@@ -111,7 +121,7 @@ class FilesViewModel(private val app: AppContainer, val folderId: String?) : Vie
                     api.listFiles(
                         folderId = if (query.isNotBlank()) null else folderId,
                         query = query.ifBlank { null }, sort = sort.field, order = sort.order,
-                        page = s.page + 1, pageSize = PAGE,
+                        page = s.page + 1, pageSize = PAGE, category = category,
                     )
                 }
                 state = state.copy(files = state.files + next.items, page = s.page + 1, total = next.total, loadingMore = false)
@@ -176,6 +186,10 @@ class FilesViewModel(private val app: AppContainer, val folderId: String?) : Vie
     fun deleteFile(file: FileOut) = act("\"${file.name}\" dipindahkan ke trash") { apiCall { api.deleteFile(file.id) } }
 
     fun deleteFolder(folder: FolderOut) = act("Folder \"${folder.name}\" dipindahkan ke trash") { apiCall { api.deleteFolder(folder.id) } }
+
+    fun toggleFavorite(file: FileOut) = act(
+        if (file.isFavorite) "\"${file.name}\" dihapus dari Favorit" else "\"${file.name}\" ditambahkan ke Favorit",
+    ) { apiCall { api.setFavorite(file.id, FavoriteRequest(!file.isFavorite)) } }
 
     fun download(file: FileOut) {
         app.transfers.enqueueDownload(file)

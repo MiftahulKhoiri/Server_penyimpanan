@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.SwapVert
@@ -54,6 +55,7 @@ import id.serverpenyimpanan.android.ui.common.toast
 import id.serverpenyimpanan.android.ui.external.ExternalScreen
 import id.serverpenyimpanan.android.ui.external.UrlPhotoScreen
 import id.serverpenyimpanan.android.ui.files.FilesScreen
+import id.serverpenyimpanan.android.ui.home.HomeScreen
 import id.serverpenyimpanan.android.ui.login.LoginScreen
 import id.serverpenyimpanan.android.ui.login.ServerSetupScreen
 import id.serverpenyimpanan.android.ui.media.GalleryScreen
@@ -83,6 +85,7 @@ fun AppRoot() {
 }
 
 private enum class Tab(val route: String, val label: String, val icon: ImageVector) {
+    HOME("home", "Beranda", Icons.Filled.Home),
     FILES("files", "Berkas", Icons.Filled.Folder),
     GALLERY("gallery", "Galeri", Icons.Filled.PhotoLibrary),
     TRANSFERS("transfers", "Transfer", Icons.Filled.SwapVert),
@@ -98,7 +101,7 @@ private fun MainNav(onChangeServer: () -> Unit) {
     val style = LocalUiStyle.current
     // Gaya "Galeri dulu": Galeri jadi tab pertama dan layar pembuka.
     val tabs = remember(style) {
-        if (style == UiStyle.GALERI) listOf(Tab.GALLERY, Tab.FILES, Tab.TRANSFERS, Tab.ACCOUNT) else Tab.entries.toList()
+        if (style == UiStyle.GALERI) listOf(Tab.GALLERY, Tab.HOME, Tab.FILES, Tab.TRANSFERS, Tab.ACCOUNT) else Tab.entries.toList()
     }
     val startRoute = remember { tabs.first().route }
     val showBar = Tab.entries.any { it.route == route }
@@ -158,6 +161,26 @@ private fun MainNav(onChangeServer: () -> Unit) {
     ) { padding ->
         // Layar anak punya Scaffold sendiri; hanya padding bawah (bottom bar) yang diteruskan.
         NavHost(nav, startDestination = startRoute, modifier = Modifier.padding(bottom = padding.calculateBottomPadding())) {
+            composable(Tab.HOME.route) {
+                HomeScreen(
+                    onOpenCategory = { key, title -> nav.navigate("category/$key?title=${Uri.encode(title)}") },
+                    onOpenFile = openFile,
+                    onOpenExternalDisk = { d, label -> nav.navigate("external/${Uri.encode(d)}?path=&title=${Uri.encode(label)}") },
+                )
+            }
+            composable(
+                "category/{key}?title={title}",
+                arguments = listOf(navArgument("title") { defaultValue = "" }),
+            ) { e ->
+                FilesScreen(
+                    null,
+                    onOpenFolder = { nav.navigate("folder/$it") },
+                    onOpenFile = openFile,
+                    onBack = { nav.popBackStack() },
+                    category = e.arguments?.getString("key"),
+                    categoryTitle = e.arguments?.getString("title")?.ifBlank { null },
+                )
+            }
             composable(Tab.FILES.route) {
                 FilesScreen(
                     null, onOpenFolder = { nav.navigate("folder/$it") }, onOpenFile = openFile, onBack = null,
@@ -237,6 +260,7 @@ private fun MainNav(onChangeServer: () -> Unit) {
                     onOpenPhoto = { url, t -> nav.navigate("urlphoto?url=${Uri.encode(url)}&title=${Uri.encode(t)}") },
                     onOpenVideo = { url, t -> nav.navigate("urlvideo?url=${Uri.encode(url)}&title=${Uri.encode(t)}") },
                     onBack = { nav.popBackStack() },
+                    onEjected = { if (!nav.popBackStack("external", inclusive = false)) nav.popBackStack() },
                 )
             }
             composable(

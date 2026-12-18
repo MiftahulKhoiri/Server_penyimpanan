@@ -330,7 +330,7 @@ private fun buildPerms(includeVideos: Boolean): Array<String> =
 
 /** Suhu & beban CPU server (STB/Pi), diberi warna sesuai tingkat panas. */
 @Composable
-private fun CpuCard(cpu: CpuInfo) {
+internal fun CpuCard(cpu: CpuInfo) {
     val temp = cpu.temperatureC
     val (label, color) = when {
         temp == null -> "tidak terbaca" to MaterialTheme.colorScheme.outline

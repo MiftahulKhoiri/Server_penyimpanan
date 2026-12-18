@@ -70,6 +70,7 @@ data class FileOut(
     val height: Int? = null,
     val durationSeconds: Double? = null,
     val hasThumbnail: Boolean = false,
+    val isFavorite: Boolean = false,
     val createdAt: String,
     val updatedAt: String,
 ) {
@@ -480,3 +481,28 @@ data class ExternalEntryList(
 
 @Serializable
 data class ExternalImportRequest(val path: String, val folderId: String? = null)
+
+@Serializable
+data class ExternalFolderCreate(val path: String, val name: String)
+
+@Serializable
+data class ExternalRenameRequest(val path: String, val newName: String)
+
+@Serializable
+data class ExternalPathRequest(val path: String)
+
+@Serializable
+data class ExternalExportRequest(val fileId: String, val path: String = "")
+
+@Serializable
+data class ExternalEjectOut(val ejected: String)
+
+// ---------------- Kategori ----------------
+@Serializable
+data class CategoryOut(val key: String, val label: String, val count: Int, val sizeBytes: Long)
+
+@Serializable
+data class CategoryList(val items: List<CategoryOut>)
+
+@Serializable
+data class FavoriteRequest(val isFavorite: Boolean)
