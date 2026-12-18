@@ -153,7 +153,7 @@ fun ServerSetupScreen(onSaved: () -> Unit) {
         )
         Text(
             "Cukup ketik IP atau nama host; port 8000 ditambahkan otomatis. Bila dua alamat diisi, " +
-                "aplikasi memakai yang bisa dijangkau (lokal di rumah, Tailscale di luar).",
+                "Anda bisa memilih koneksi Lokal / Tailscale di Beranda.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.outline,
         )

@@ -340,6 +340,7 @@ fun AccountScreen(
                         CpuCard(it)
                     }
                     SectionTitle("Alamat server")
+                    id.serverpenyimpanan.android.ui.common.ServerPicker(Modifier.padding(horizontal = 16.dp))
                     ListItem(
                         headlineContent = { Text("Server") },
                         supportingContent = { Text(serverUrl ?: "-") },

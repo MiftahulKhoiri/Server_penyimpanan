@@ -264,6 +264,7 @@ fun HomeScreen(
                         }
                     }
                 }
+                item { id.serverpenyimpanan.android.ui.common.ServerPicker(Modifier.padding(horizontal = 16.dp)) }
                 item { StorageCard(vm.storage, vm.online) }
                 vm.cpu?.let { cpu -> item { CpuCard(cpu) } }
 

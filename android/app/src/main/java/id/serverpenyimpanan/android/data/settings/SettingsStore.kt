@@ -185,6 +185,15 @@ class SettingsStore(context: Context) {
     /** Semua alamat server yang disimpan (mis. lokal + Tailscale), urut prioritas. */
     val serverAddresses: StateFlow<List<String>> = addressesState.asStateFlow()
 
+    private val autoSwitchState = MutableStateFlow(prefs.getBoolean(K_SERVER_AUTO, false))
+    /** true = aplikasi berpindah sendiri ke alamat yang bisa dijangkau; false = pakai pilihan pengguna. */
+    val serverAutoSwitch: StateFlow<Boolean> = autoSwitchState.asStateFlow()
+
+    fun setServerAutoSwitch(on: Boolean) {
+        prefs.edit().putBoolean(K_SERVER_AUTO, on).apply()
+        autoSwitchState.value = on
+    }
+
     fun setServerAddresses(list: List<String>) {
         val clean = list.distinct()
         prefs.edit().putString(K_SERVER_ADDRESSES, clean.joinToString("\n")).apply()
@@ -225,6 +234,17 @@ class SettingsStore(context: Context) {
     companion object {
         private const val K_SERVER = "server_url"
         private const val K_SERVER_ADDRESSES = "server_addresses"
+        private const val K_SERVER_AUTO = "server_auto_switch"
+
+        /** Nama mudah dibaca untuk alamat ke-[index]: Lokal / Tailscale. */
+        fun addressLabel(url: String, index: Int): String {
+            val host = url.substringAfter("://").substringBefore("/").substringBefore(":")
+            return when {
+                host.endsWith(".ts.net") || host.startsWith("100.") -> "Tailscale"
+                index == 0 -> "Lokal"
+                else -> "Cadangan"
+            }
+        }
         private const val K_DEVICE = "device_name"
         private const val K_UI_STYLE = "ui_style"
         private const val K_FONT = "font"

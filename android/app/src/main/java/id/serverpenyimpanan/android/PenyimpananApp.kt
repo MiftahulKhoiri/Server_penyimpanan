@@ -56,7 +56,7 @@ class AppContainer(context: Context) {
      */
     suspend fun autoSelectServer(force: Boolean = false) {
         val addresses = settings.serverAddresses.value
-        if (addresses.size < 2) return
+        if (addresses.size < 2 || !settings.serverAutoSwitch.value) return
         val now = System.currentTimeMillis()
         if (!force && now - lastProbe < 30_000) return
         lastProbe = now
