@@ -1,6 +1,13 @@
 package id.serverpenyimpanan.android
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import id.serverpenyimpanan.android.ui.common.DeepLinks
+import id.serverpenyimpanan.android.work.UpdateCheckWorker
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -25,7 +32,11 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) handleShare(intent)
+        if (savedInstanceState == null) {
+            handleShare(intent)
+            handleOpen(intent)
+        }
+        askNotificationPermission()
         setContent {
             val style by container.settings.uiStyle.collectAsState()
             PenyimpananTheme(style) { AppRoot() }
@@ -35,6 +46,27 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleShare(intent)
+        handleOpen(intent)
+    }
+
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    /** Android 13+: izin notifikasi untuk pemberitahuan pembaruan & progres transfer (ditanya sekali). */
+    private fun askNotificationPermission() {
+        if (Build.VERSION.SDK_INT < 33) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val prefs = getSharedPreferences("ui_flags", MODE_PRIVATE)
+        if (prefs.getBoolean("asked_notifications", false)) return
+        prefs.edit().putBoolean("asked_notifications", true).apply()
+        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    /** Notifikasi pembaruan: buka langsung layar Tentang & pembaruan. */
+    private fun handleOpen(intent: Intent?) {
+        if (intent?.getStringExtra(UpdateCheckWorker.EXTRA_OPEN) == UpdateCheckWorker.OPEN_UPDATE) {
+            intent.removeExtra(UpdateCheckWorker.EXTRA_OPEN)
+            DeepLinks.pending.value = "settings/tentang"
+        }
     }
 
     /**

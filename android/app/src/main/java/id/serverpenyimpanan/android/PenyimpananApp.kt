@@ -57,6 +57,7 @@ class PenyimpananApp : Application(), SingletonImageLoader.Factory {
         container = AppContainer(this)
         createNotificationChannels()
         container.transfers.scheduleAutoBackup(container.settings.backup.value)
+        id.serverpenyimpanan.android.work.UpdateCheckWorker.schedule(this)
     }
 
     /** Coil memuat thumbnail lewat OkHttp yang sama (token otomatis + cache HTTP/ETag server). */
@@ -81,11 +82,16 @@ class PenyimpananApp : Application(), SingletonImageLoader.Factory {
             NotificationChannel(CHANNEL_BACKUP, getString(R.string.channel_backup), NotificationManager.IMPORTANCE_MIN)
                 .apply { description = getString(R.string.channel_backup_desc) },
         )
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_UPDATES, getString(R.string.channel_updates), NotificationManager.IMPORTANCE_DEFAULT)
+                .apply { description = getString(R.string.channel_updates_desc) },
+        )
     }
 
     companion object {
         const val CHANNEL_TRANSFERS = "transfers"
         const val CHANNEL_BACKUP = "backup"
+        const val CHANNEL_UPDATES = "updates"
     }
 }
 

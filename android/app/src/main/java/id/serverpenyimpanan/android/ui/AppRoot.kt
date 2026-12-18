@@ -22,6 +22,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -52,6 +53,7 @@ import id.serverpenyimpanan.android.ui.account.ChangePasswordScreen
 import id.serverpenyimpanan.android.ui.account.ProfileScreen
 import id.serverpenyimpanan.android.ui.account.SessionsScreen
 import id.serverpenyimpanan.android.ui.admin.AdminScreen
+import id.serverpenyimpanan.android.ui.common.DeepLinks
 import id.serverpenyimpanan.android.ui.common.toast
 import id.serverpenyimpanan.android.ui.external.ExternalScreen
 import id.serverpenyimpanan.android.ui.external.UrlPhotoScreen
@@ -106,6 +108,14 @@ private fun MainNav(onChangeServer: () -> Unit) {
     }
     val startRoute = remember { tabs.first().route }
     val showBar = Tab.entries.any { it.route == route }
+    // Buka layar dari notifikasi (mis. pembaruan aplikasi).
+    val deepLink by DeepLinks.pending.collectAsState()
+    LaunchedEffect(deepLink) {
+        deepLink?.let { target ->
+            DeepLinks.pending.value = null
+            nav.navigate(target) { launchSingleTop = true }
+        }
+    }
     // Daftar foto untuk penampil yang dibuka dari layar Berkas (bukan dari galeri).
     var looseList by remember { mutableStateOf<List<FileOut>>(emptyList()) }
 

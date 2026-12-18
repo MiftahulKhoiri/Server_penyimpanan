@@ -5,4 +5,6 @@
     <string name="channel_transfers_desc">Progres upload dan unduhan file</string>
     <string name="channel_backup">Backup otomatis</string>
     <string name="channel_backup_desc">Backup foto &amp; video dari galeri</string>
+    <string name="channel_updates">Pembaruan aplikasi</string>
+    <string name="channel_updates_desc">Pemberitahuan saat versi aplikasi baru tersedia</string>
 </resources>
