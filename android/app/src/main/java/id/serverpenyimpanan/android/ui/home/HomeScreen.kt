@@ -115,6 +115,8 @@ class HomeViewModel(private val app: AppContainer) : ViewModel() {
         private set
     var cpu by mutableStateOf<CpuInfo?>(null)
         private set
+    var memory by mutableStateOf<id.serverpenyimpanan.android.data.api.MemoryInfo?>(null)
+        private set
     var online by mutableStateOf<Boolean?>(null)
         private set
     var categories by mutableStateOf<List<CategoryOut>>(emptyList())
@@ -167,7 +169,9 @@ class HomeViewModel(private val app: AppContainer) : ViewModel() {
             online = storageResult.isSuccess
             categories = c.await().getOrDefault(categories)
             recent = r.await().getOrDefault(recent)
-            cpu = st?.await()?.getOrNull()?.cpu
+            val status = st?.await()?.getOrNull()
+            cpu = status?.cpu
+            memory = status?.memory
             disks = d?.await()?.getOrNull() ?: emptyList()
             lastBackup = b?.await()?.getOrNull()
             me = m.await().getOrNull() ?: me
@@ -266,7 +270,7 @@ fun HomeScreen(
                 }
                 item { id.serverpenyimpanan.android.ui.common.ServerPicker(Modifier.padding(horizontal = 16.dp)) }
                 item { StorageCard(vm.storage, vm.online) }
-                vm.cpu?.let { cpu -> item { CpuCard(cpu) } }
+                vm.cpu?.let { cpu -> item { CpuCard(cpu, vm.memory) } }
 
                 item { SectionTitle("Sumber file") }
                 item {

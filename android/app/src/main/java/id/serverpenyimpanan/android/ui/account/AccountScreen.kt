@@ -50,6 +50,8 @@ import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Usb
+import androidx.compose.material.icons.filled.DeveloperBoard
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Lock
@@ -143,6 +145,10 @@ class AccountViewModel(private val app: AppContainer) : ViewModel() {
     var cpu by mutableStateOf<CpuInfo?>(null)
         private set
 
+    /** Disk USB yang sedang terpasang (admin), tampil otomatis sebagai lingkaran. */
+    var externals by mutableStateOf<List<id.serverpenyimpanan.android.data.api.ExternalDisk>>(emptyList())
+        private set
+
     init { refresh() }
 
     fun refresh() {
@@ -153,6 +159,7 @@ class AccountViewModel(private val app: AppContainer) : ViewModel() {
             val status = if (isAdmin) runCatching { apiCall { app.client().api.systemStatus() } }.getOrNull() else null
             memory = status?.memory
             cpu = status?.cpu
+            externals = if (isAdmin) runCatching { apiCall { app.client().api.externalDisks() }.items }.getOrDefault(emptyList()) else emptyList()
         }
     }
 
@@ -334,10 +341,10 @@ fun AccountScreen(
                 }
                 SettingsSection.SERVER.key -> {
                     SectionTitle("Kapasitas")
-                    ResourceCard(vm.storage, vm.memory, showRam = isAdmin)
+                    ResourceCard(vm.storage, vm.externals)
                     vm.cpu?.let {
                         SectionTitle("Kondisi server")
-                        CpuCard(it)
+                        CpuCard(it, vm.memory)
                     }
                     SectionTitle("Alamat server")
                     id.serverpenyimpanan.android.ui.common.ServerAddressList()
@@ -463,47 +470,74 @@ private fun GroupRow(section: SettingsSection, onOpen: (String) -> Unit) =
 // Grafik sisa SSD / HDD / RAM
 // ------------------------------------------------------------------
 
-/** Suhu & beban CPU server (STB/Pi), diberi warna sesuai tingkat panas. */
+/** Warna beban seragam untuk semua lingkaran: hijau santai, oranye sedang, merah penuh. */
+internal fun loadColor(fraction: Float): Color = when {
+    fraction < 0.6f -> Color(0xFF2E9E6A)
+    fraction < 0.85f -> Color(0xFFE08A00)
+    else -> Color(0xFFD32F2F)
+}
+
+/** Kondisi server: RAM, CPU, dan suhu sebagai lingkaran seragam. */
 @Composable
-internal fun CpuCard(cpu: CpuInfo) {
-    val temp = cpu.temperatureC
-    val (label, color) = when {
-        temp == null -> "tidak terbaca" to MaterialTheme.colorScheme.outline
-        temp < 60 -> "normal" to Color(0xFF2E9E6A)
-        temp < 75 -> "hangat" to Color(0xFFE08A00)
-        else -> "panas" to MaterialTheme.colorScheme.error
-    }
+internal fun CpuCard(cpu: CpuInfo, memory: MemoryInfo? = null) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Thermostat, null, tint = color, modifier = Modifier.size(32.dp))
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text(
-                    temp?.let { "%.1f °C".format(it) } ?: "-",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
+        Row(Modifier.fillMaxWidth().padding(vertical = 16.dp, horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            if (memory != null && memory.totalBytes > 0) {
+                val used = 1f - memory.availableBytes.toFloat() / memory.totalBytes
+                LoadRing(
+                    "RAM", Icons.Filled.Memory, used.coerceIn(0f, 1f), "${(used * 100).toInt()}%", "terpakai",
+                    "${formatBytes(memory.availableBytes)} kosong\ndari ${formatBytes(memory.totalBytes)}", Modifier.weight(1f),
                 )
-                Text("Suhu CPU server · $label", style = MaterialTheme.typography.bodyMedium, color = color)
             }
-            Column(horizontalAlignment = Alignment.End) {
-                Text("${"%.0f".format(cpu.percent)}%", style = MaterialTheme.typography.titleMedium)
-                Text("CPU ${cpu.count} inti", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+            val cpuFraction = (cpu.percent / 100.0).toFloat().coerceIn(0f, 1f)
+            LoadRing(
+                "CPU", Icons.Filled.DeveloperBoard, cpuFraction, "${"%.0f".format(cpu.percent)}%", "beban",
+                "${cpu.count} inti", Modifier.weight(1f),
+            )
+            val temp = cpu.temperatureC
+            // 30 °C = kosong, 85 °C = penuh; <60 hijau, <75 oranye, selebihnya merah (lewat loadColor).
+            val tempFraction = temp?.let { ((it - 30) / 55.0).toFloat().coerceIn(0f, 1f) }
+            val tempColor = when {
+                temp == null -> null
+                temp < 60 -> loadColor(0f)
+                temp < 75 -> loadColor(0.7f)
+                else -> loadColor(1f)
             }
-        }
-        if (temp != null) {
-            LinearProgressIndicator(
-                progress = { (temp / 90.0).toFloat().coerceIn(0f, 1f) },
-                color = color,
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            LoadRing(
+                "Suhu", Icons.Filled.Thermostat, tempFraction, temp?.let { "%.0f°".format(it) } ?: "—", "°C",
+                when {
+                    temp == null -> "Tidak terbaca"
+                    temp < 60 -> "Normal"
+                    temp < 75 -> "Hangat"
+                    else -> "Panas"
+                },
+                Modifier.weight(1f), colorOverride = tempColor,
             )
         }
     }
 }
 
+/** Satu lingkaran kapasitas disk: busur = terpakai, warna sesuai keterisian. */
 @Composable
-private fun ResourceCard(s: StorageStatusOut?, memory: MemoryInfo?, showRam: Boolean) {
+internal fun DiskRing(label: String, icon: ImageVector, available: Boolean, total: Long?, free: Long?, modifier: Modifier = Modifier) {
+    val ok = available && total != null && total > 0 && free != null
+    val used = if (ok) (1f - free!!.toFloat() / total!!.toFloat()).coerceIn(0f, 1f) else null
+    LoadRing(
+        label, icon, used,
+        if (used != null) "${((1f - used) * 100).toInt()}%" else "—", "sisa",
+        if (ok) "${formatBytes(free)} kosong\ndari ${formatBytes(total)}" else "Tidak tersedia",
+        modifier,
+    )
+}
+
+@Composable
+private fun ResourceCard(
+    s: StorageStatusOut?,
+    externals: List<id.serverpenyimpanan.android.data.api.ExternalDisk>,
+) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -516,26 +550,20 @@ private fun ResourceCard(s: StorageStatusOut?, memory: MemoryInfo?, showRam: Boo
             )
             return@Card
         }
-        Row(
+        // Lingkaran utama + HDD backup (bila terpasang) + tiap Disk USB yang sedang dicolok, otomatis.
+        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+        androidx.compose.foundation.layout.FlowRow(
             Modifier.fillMaxWidth().padding(top = 16.dp, start = 8.dp, end = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
+            maxItemsInEachRow = 3,
         ) {
-            UsageRing(
-                label = "SSD", icon = Icons.Filled.SdStorage, color = MaterialTheme.colorScheme.primary,
-                available = s.primary.available, total = s.primary.totalBytes, free = s.primary.freeBytes,
-                modifier = Modifier.weight(1f),
-            )
-            UsageRing(
-                label = "HDD", icon = Icons.Filled.Storage, color = MaterialTheme.colorScheme.tertiary,
-                available = s.backup.available, total = s.backup.totalBytes, free = s.backup.freeBytes,
-                modifier = Modifier.weight(1f),
-            )
-            if (showRam) {
-                UsageRing(
-                    label = "RAM", icon = Icons.Filled.Memory, color = MaterialTheme.colorScheme.secondary,
-                    available = memory != null, total = memory?.totalBytes, free = memory?.availableBytes,
-                    modifier = Modifier.weight(1f),
-                )
+            val ringMod = Modifier.weight(1f)
+            DiskRing("Utama", Icons.Filled.SdStorage, s.primary.available, s.primary.totalBytes, s.primary.freeBytes, ringMod)
+            if (s.backup.available) {
+                DiskRing("HDD backup", Icons.Filled.Storage, true, s.backup.totalBytes, s.backup.freeBytes, ringMod)
+            }
+            externals.forEach { d ->
+                DiskRing(d.label, Icons.Filled.Usb, true, d.totalBytes, d.freeBytes, ringMod)
             }
         }
 
@@ -560,26 +588,28 @@ private fun ResourceCard(s: StorageStatusOut?, memory: MemoryInfo?, showRam: Boo
     }
 }
 
-/** Grafik donat: busur berwarna = terpakai, angka tengah = persen sisa. */
+/**
+ * Lingkaran seragam untuk semua indikator (disk, RAM, CPU, suhu): busur = beban [fraction] (0..1),
+ * warna hijau/oranye/merah sesuai beban, ikon + angka di tengah. fraction null = tidak tersedia.
+ */
 @Composable
-private fun UsageRing(
+internal fun LoadRing(
     label: String,
     icon: ImageVector,
-    color: Color,
-    available: Boolean,
-    total: Long?,
-    free: Long?,
+    fraction: Float?,
+    center: String,
+    centerSub: String,
+    caption: String,
     modifier: Modifier = Modifier,
+    colorOverride: Color? = null,
 ) {
-    val ok = available && total != null && total > 0 && free != null
-    val usedFraction = if (ok) (1f - free!!.toFloat() / total!!.toFloat()).coerceIn(0f, 1f) else 0f
-    val freePercent = if (ok) ((1f - usedFraction) * 100).toInt() else 0
-    // Sisa < 10% → warna peringatan.
-    val arcColor = if (ok && freePercent < 10) MaterialTheme.colorScheme.error else color
+    val ok = fraction != null
+    val arcColor = colorOverride ?: loadColor(fraction ?: 0f)
     val track = MaterialTheme.colorScheme.surfaceVariant
-    val animated by animateFloatAsState(usedFraction, animationSpec = tween(700), label = "ring-$label")
+    val animated by animateFloatAsState(fraction ?: 0f, animationSpec = tween(700), label = "ring-$label")
+    val shownColor by androidx.compose.animation.animateColorAsState(arcColor, label = "ring-color-$label")
 
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.padding(bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(88.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
                 val stroke = 9.dp.toPx()
@@ -587,21 +617,18 @@ private fun UsageRing(
                 val arcSize = Size(size.width - stroke, size.height - stroke)
                 drawArc(track, -90f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
                 if (ok && animated > 0f) {
-                    drawArc(arcColor, -90f, 360f * animated, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+                    drawArc(shownColor, -90f, 360f * animated, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
                 }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(icon, null, tint = if (ok) arcColor else MaterialTheme.colorScheme.outline, modifier = Modifier.size(18.dp))
-                Text(
-                    if (ok) "$freePercent%" else "—",
-                    style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
-                )
-                Text("sisa", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                Icon(icon, null, tint = if (ok) shownColor else MaterialTheme.colorScheme.outline, modifier = Modifier.size(18.dp))
+                Text(center, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(centerSub, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
             }
         }
-        Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, modifier = Modifier.padding(top = 6.dp))
         Text(
-            if (ok) "${formatBytes(free)} kosong\ndari ${formatBytes(total)}" else "Tidak tersedia",
+            caption,
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline,
             textAlign = TextAlign.Center,
         )
