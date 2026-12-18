@@ -278,6 +278,8 @@ curl "$BASE/files/<id>/download" -H "Authorization: Bearer $TOKEN" -H 'Range: by
 | GET | `/files/categories` | Jumlah & total ukuran per kategori dari semua folder: `image` (Gambar), `video`, `audio`, `document`, `recent` (diunggah 7 hari terakhir), `apk` (File instalasi), `archive` (Dikompresi: zip, rar, 7z, ...), `favorite` |
 | GET | `/files?category=<key>` | Isi satu kategori dari semua folder (bisa digabung `sort`, `order`, `page`) |
 | PUT | `/files/{id}/favorite` | `{"is_favorite": true}` / `false`, balas `FileOut` (ada field `is_favorite`) |
+| GET | `/files/suggest?q=...&limit=10` | Cari di semua folder untuk saran saat mengetik: nama yang memuat teks dulu, lalu nama yang mirip (toleran salah ketik). Balas `FileList` (maks `limit` ≤ 100) |
+| POST | `/files/check` | `{"items": [{"name", "size_bytes", "sha256"?}]}` (maks 1000) → per item `{exists, verified}`. `exists` = ada file (bukan di trash) berukuran sama dengan nama atau SHA-256 sama; `verified` = SHA-256 cocok persis (aman menghapus salinan di HP) |
 
 ---
 
@@ -682,6 +684,8 @@ saat menerima `503`.
 | GET | `/api/v1/files` | user |
 | POST | `/api/v1/files` | user |
 | GET | `/api/v1/files/categories` | user |
+| GET | `/api/v1/files/suggest` | user |
+| POST | `/api/v1/files/check` | user |
 | GET | `/api/v1/files/{file_id}` | user |
 | PUT | `/api/v1/files/{file_id}/favorite` | user |
 | DELETE | `/api/v1/files/{file_id}` | user |

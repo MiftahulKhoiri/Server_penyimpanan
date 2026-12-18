@@ -486,3 +486,66 @@ def soft_delete_file(db: Session, settings: Settings, user: User, row: StoredFil
     )
     db.commit()
     return item
+
+
+def check_files(db: Session, owner_id: int, items: list[tuple[str, int, str | None]]) -> list[tuple[bool, bool]]:
+    """Untuk tiap (nama, ukuran, sha256?) dari HP: (ada di server, terverifikasi SHA-256)."""
+    sizes = {size for _, size, _ in items}
+    by_size: dict[int, list[tuple[str, str]]] = {}
+    size_list = list(sizes)
+    for start in range(0, len(size_list), 500):
+        rows = db.execute(
+            select(StoredFile.size_bytes, StoredFile.name, StoredFile.sha256).where(
+                StoredFile.owner_id == owner_id,
+                StoredFile.is_deleted.is_(False),
+                StoredFile.size_bytes.in_(size_list[start:start + 500]),
+            )
+        ).all()
+        for size, name, sha in rows:
+            by_size.setdefault(size, []).append((name, sha))
+    out: list[tuple[bool, bool]] = []
+    for name, size, sha in items:
+        candidates = by_size.get(size, [])
+        sha_l = sha.lower() if sha else None
+        verified = sha_l is not None and any(s == sha_l for _, s in candidates)
+        exists = verified or any(n == name for n, _ in candidates)
+        out.append((exists, verified))
+    return out
+
+
+def _norm(text: str) -> str:
+    return "".join(ch for ch in text.lower() if ch.isalnum() or ch == " ")
+
+
+def suggest_files(db: Session, owner_id: int, query: str, limit: int = 10) -> list[StoredFile]:
+    """Cari file di semua folder: cocok sebagian nama dulu, lalu nama yang MIRIP (salah ketik)."""
+    import difflib
+
+    q = _norm(query).strip()
+    if not q:
+        return []
+    rows = db.execute(
+        select(StoredFile.id, StoredFile.name).where(StoredFile.owner_id == owner_id, StoredFile.is_deleted.is_(False))
+    ).all()
+    scored: list[tuple[float, str]] = []
+    for file_id, name in rows:
+        base = _norm(name.rsplit(".", 1)[0] if "." in name else name)
+        full = _norm(name)
+        if q in full:
+            score = 2.0 + (1.0 if full.startswith(q) else 0.0) - len(full) / 1000
+        else:
+            words = base.split() or [base]
+            ratio = max(
+                [difflib.SequenceMatcher(None, q, base).ratio()]
+                + [difflib.SequenceMatcher(None, q, w).ratio() for w in words]
+            )
+            if ratio < 0.6:
+                continue
+            score = ratio
+        scored.append((score, file_id))
+    scored.sort(key=lambda item: -item[0])
+    ids = [file_id for _, file_id in scored[:limit]]
+    if not ids:
+        return []
+    found = {row.id: row for row in db.scalars(select(StoredFile).where(StoredFile.id.in_(ids)))}
+    return [found[i] for i in ids if i in found]

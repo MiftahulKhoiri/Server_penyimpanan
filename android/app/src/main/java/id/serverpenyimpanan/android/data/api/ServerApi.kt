@@ -67,6 +67,12 @@ interface ServerApi {
     @GET("files/categories")
     suspend fun categories(): CategoryList
 
+    @GET("files/suggest")
+    suspend fun suggestFiles(@Query("q") q: String, @Query("limit") limit: Int = 8): FileList
+
+    @POST("files/check")
+    suspend fun checkFiles(@Body body: FileCheckRequest): FileCheckResponse
+
     @PUT("files/{id}/favorite")
     suspend fun setFavorite(@Path("id") id: String, @Body body: FavoriteRequest): FileOut
 

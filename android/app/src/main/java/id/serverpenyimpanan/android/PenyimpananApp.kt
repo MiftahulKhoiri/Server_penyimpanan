@@ -42,6 +42,34 @@ class AppContainer(context: Context) {
 
     fun clientOrNull(): ApiClient? = settings.serverUrl.value?.let { client() }
 
+    private val probeHttp by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(2500, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .readTimeout(2500, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .build()
+    }
+    @Volatile private var lastProbe = 0L
+
+    /**
+     * Pilih otomatis alamat server yang bisa dijangkau (mis. IP lokal di rumah, Tailscale di luar).
+     * Alamat pertama yang menjawab /system/health dipakai. Dipanggil saat aplikasi dibuka/kembali.
+     */
+    suspend fun autoSelectServer(force: Boolean = false) {
+        val addresses = settings.serverAddresses.value
+        if (addresses.size < 2) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastProbe < 30_000) return
+        lastProbe = now
+        val reachable = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            addresses.firstOrNull { base ->
+                runCatching {
+                    probeHttp.newCall(okhttp3.Request.Builder().url("$base/api/v1/system/health").build()).execute().use { it.code in 200..503 }
+                }.getOrDefault(false)
+            }
+        }
+        if (reachable != null && reachable != settings.serverUrl.value) settings.setServerUrl(reachable)
+    }
+
     /** Klien HTTP untuk Coil/ExoPlayer; bila server belum diatur, klien kosong tanpa auth. */
     fun okHttp(): OkHttpClient = clientOrNull()?.okHttp ?: emptyHttp
 

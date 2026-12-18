@@ -1,6 +1,7 @@
 package id.serverpenyimpanan.android.ui.account
 
 import android.Manifest
+import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.FormatBold
 import id.serverpenyimpanan.android.data.settings.FontChoice
 import androidx.compose.foundation.layout.Spacer
@@ -184,6 +185,7 @@ fun AccountScreen(
     onOpenSection: (String) -> Unit = {},
     onBack: (() -> Unit)? = null,
     onOpenProfile: () -> Unit = {},
+    onOpenPhoneCleanup: () -> Unit = {},
 ) {
     val vm = appViewModel(key = "account-${section ?: "menu"}") { AccountViewModel(it) }
     val context = LocalContext.current
@@ -243,6 +245,10 @@ fun AccountScreen(
                     SettingsGroup("Penyimpanan") {
                         GroupRow(SettingsSection.SERVER, onOpenSection)
                         GroupItem(Icons.Filled.Delete, Color(0xFF757575), "Trash", "File yang dihapus, bisa dipulihkan", onOpenTrash)
+                        GroupItem(
+                            Icons.Filled.CleaningServices, Color(0xFF43A047), "Kosongkan penyimpanan HP",
+                            "Hapus dari HP file yang sudah aman di server", onOpenPhoneCleanup,
+                        )
                     }
                     SettingsGroup("Akun & keamanan") {
                         GroupRow(SettingsSection.KEAMANAN, onOpenSection)

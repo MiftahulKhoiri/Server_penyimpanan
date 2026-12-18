@@ -17,7 +17,11 @@ class UtilsTest {
         assertEquals("http://192.168.1.10:8000", n("192.168.1.10:8000/api/v1"))
         assertEquals("http://192.168.1.10:8000", n("http://192.168.1.10:8000/api/v1/"))
         assertEquals("https://cloud.contoh.id", n("https://cloud.contoh.id:443"))
-        assertEquals("http://pi.local", n("pi.local"))
+        // Tanpa port: port bawaan server (8000) ditambahkan otomatis untuk http.
+        assertEquals("http://pi.local:8000", n("pi.local"))
+        assertEquals("http://100.105.74.106:8000", n("100.105.74.106"))
+        assertEquals("http://stb.tail3e263f.ts.net:8000", n("stb.tail3e263f.ts.net"))
+        assertEquals("http://pi.local", n("http://pi.local:80"))
         assertEquals("http://100.64.0.2:8000/sub", n("100.64.0.2:8000/sub/"))
         assertNull(n(""))
         assertNull(n("   "))

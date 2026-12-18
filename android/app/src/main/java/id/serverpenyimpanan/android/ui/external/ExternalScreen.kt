@@ -299,7 +299,9 @@ fun ExternalScreen(
             )
         },
     ) { padding ->
-        Box(Modifier.padding(padding).fillMaxSize()) {
+        Column(Modifier.padding(padding).fillMaxSize()) {
+        id.serverpenyimpanan.android.ui.phone.SourceBadge(Icons.Filled.Usb, "Disk USB", Color(0xFF8E24AA), if (disk == null) null else listOfNotNull(title?.takeIf { path.isBlank() } ?: disk, path.ifBlank { null }).joinToString("/"))
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             PullToRefreshBox(isRefreshing = vm.refreshing, onRefresh = vm::refresh, modifier = Modifier.fillMaxSize()) {
                 if (disk == null) {
                     when (val d = vm.disks) {
@@ -414,6 +416,7 @@ fun ExternalScreen(
                     Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                 }
             }
+        }
         }
     }
 

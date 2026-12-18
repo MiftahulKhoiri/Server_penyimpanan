@@ -1,6 +1,11 @@
 package id.serverpenyimpanan.android.ui.home
 
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.runtime.LaunchedEffect
 import id.serverpenyimpanan.android.ui.account.AvatarImage
@@ -124,6 +129,25 @@ class HomeViewModel(private val app: AppContainer) : ViewModel() {
         private set
     var me by mutableStateOf<UserOut?>(null)
         private set
+    var query by mutableStateOf("")
+        private set
+    var suggestions by mutableStateOf<List<FileOut>>(emptyList())
+        private set
+    private var suggestJob: kotlinx.coroutines.Job? = null
+
+    /** Saran saat mengetik (jeda 300 ms agar tidak memanggil server tiap huruf). */
+    fun onQuery(text: String) {
+        query = text
+        suggestJob?.cancel()
+        if (text.isBlank()) {
+            suggestions = emptyList()
+            return
+        }
+        suggestJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(300)
+            suggestions = runCatching { apiCall { app.client().api.suggestFiles(text.trim(), 8) }.items }.getOrDefault(emptyList())
+        }
+    }
 
     init { refresh() }
 
@@ -166,6 +190,10 @@ class HomeViewModel(private val app: AppContainer) : ViewModel() {
 @Composable
 fun HomeScreen(
     onOpenProfile: () -> Unit,
+    onSearchAll: (String) -> Unit,
+    onOpenPhone: () -> Unit,
+    onOpenServerFiles: () -> Unit,
+    onOpenExternal: () -> Unit,
     onOpenCategory: (key: String, title: String) -> Unit,
     onOpenFile: (FileOut) -> Unit,
     onOpenExternalDisk: (id: String, label: String) -> Unit,
@@ -202,9 +230,53 @@ fun HomeScreen(
                         modifier = Modifier.clickable(onClick = onOpenProfile),
                     )
                 }
+                item {
+                    OutlinedTextField(
+                        value = vm.query,
+                        onValueChange = vm::onQuery,
+                        placeholder = { Text("Cari file di server…") },
+                        leadingIcon = { Icon(Icons.Filled.Search, null) },
+                        trailingIcon = {
+                            if (vm.query.isNotEmpty()) IconButton(onClick = { vm.onQuery("") }) { Icon(Icons.Filled.Close, "Hapus") }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(28.dp),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { if (vm.query.isNotBlank()) onSearchAll(vm.query.trim()) }),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                }
+                if (vm.query.isNotBlank()) {
+                    items(vm.suggestions, key = { "s-" + it.id }) { file ->
+                        ListItem(
+                            headlineContent = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            supportingContent = { Text(formatBytes(file.sizeBytes)) },
+                            leadingContent = {
+                                val style = categoryStyle(file.mediaType)
+                                Icon(style.icon, null, tint = style.color)
+                            },
+                            modifier = Modifier.clickable { onOpenFile(file) },
+                        )
+                    }
+                    item {
+                        TextButton(onClick = { onSearchAll(vm.query.trim()) }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                            Text(if (vm.suggestions.isEmpty()) "Tidak ada saran · cari semua \"${vm.query.trim()}\"" else "Lihat semua hasil")
+                        }
+                    }
+                }
                 item { StorageCard(vm.storage, vm.online) }
                 vm.cpu?.let { cpu -> item { CpuCard(cpu) } }
 
+                item { SectionTitle("Sumber file") }
+                item {
+                    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SourceCard(Icons.Filled.Cloud, "Server", "File tersimpan", MaterialTheme.colorScheme.primary, Modifier.weight(1f), onOpenServerFiles)
+                        SourceCard(Icons.Filled.PhoneAndroid, "HP", "File di ponsel", Color(0xFF43A047), Modifier.weight(1f), onOpenPhone)
+                        if (vm.isAdmin) {
+                            SourceCard(Icons.Filled.Usb, "Disk USB", "${vm.disks.size} tercolok", Color(0xFF8E24AA), Modifier.weight(1f), onOpenExternal)
+                        }
+                    }
+                }
                 item { SectionTitle("Kategori") }
                 item {
                     val cats = vm.categories
@@ -427,4 +499,19 @@ private fun BackupRow(job: BackupJobOut?, hddReady: Boolean) {
         headlineContent = { Text(text) },
         leadingContent = { Icon(Icons.Filled.Backup, null, tint = MaterialTheme.colorScheme.primary) },
     )
+}
+
+
+@Composable
+private fun SourceCard(icon: ImageVector, title: String, subtitle: String, color: Color, modifier: Modifier, onClick: () -> Unit) {
+    Card(
+        modifier = modifier.clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.10f)),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Icon(icon, null, tint = color, modifier = Modifier.size(28.dp))
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline, maxLines = 1)
+        }
+    }
 }

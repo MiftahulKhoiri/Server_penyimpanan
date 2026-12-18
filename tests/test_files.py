@@ -346,3 +346,49 @@ def test_categories_and_favorite(user_client):
     assert [f["name"] for f in favs["items"]] == ["foto.jpg"]
     client.put(f"/api/v1/files/{img['id']}/favorite", json={"is_favorite": False}, headers=headers)
     assert client.get("/api/v1/files", params={"category": "favorite"}, headers=headers).json()["total"] == 0
+
+
+def test_check_files_exists_and_verified(make_client):
+    import hashlib
+
+    from tests.conftest import auth_header, create_user_direct, login
+
+    client = make_client()
+    create_user_direct(client, "budi")
+    create_user_direct(client, "siti")
+    h = auth_header(login(client, "budi"))
+    data = b"isi foto"
+    up = client.post("/api/v1/files", params={"filename": "IMG_1.jpg"}, content=data, headers=h)
+    assert up.status_code == 201
+    sha = hashlib.sha256(data).hexdigest()
+    items = [
+        {"name": "IMG_1.jpg", "size_bytes": len(data)},
+        {"name": "lain.jpg", "size_bytes": len(data), "sha256": sha},
+        {"name": "IMG_1.jpg", "size_bytes": len(data), "sha256": "0" * 64},
+        {"name": "IMG_1.jpg", "size_bytes": 999},
+    ]
+    out = client.post("/api/v1/files/check", json={"items": items}, headers=h).json()["items"]
+    assert out == [
+        {"exists": True, "verified": False},
+        {"exists": True, "verified": True},
+        {"exists": True, "verified": False},
+        {"exists": False, "verified": False},
+    ]
+    other = auth_header(login(client, "siti"))
+    out2 = client.post("/api/v1/files/check", json={"items": items[1:2]}, headers=other).json()["items"]
+    assert out2 == [{"exists": False, "verified": False}]
+
+
+def test_suggest_files_substring_and_fuzzy(make_client):
+    from tests.conftest import auth_header, create_user_direct, login
+
+    client = make_client()
+    create_user_direct(client, "budi")
+    h = auth_header(login(client, "budi"))
+    for name in ("liburan bali.jpg", "laporan keuangan.pdf", "foto liburan.png", "musik.mp3"):
+        assert client.post("/api/v1/files", params={"filename": name}, content=b"x" + name.encode(), headers=h).status_code == 201
+    names = [f["name"] for f in client.get("/api/v1/files/suggest", params={"q": "libur"}, headers=h).json()["items"]]
+    assert names[0] == "liburan bali.jpg" and set(names) == {"liburan bali.jpg", "foto liburan.png"}
+    fuzzy = [f["name"] for f in client.get("/api/v1/files/suggest", params={"q": "laporn"}, headers=h).json()["items"]]
+    assert fuzzy[0] == "laporan keuangan.pdf"
+    assert client.get("/api/v1/files/suggest", params={"q": "zzzz"}, headers=h).json()["items"] == []

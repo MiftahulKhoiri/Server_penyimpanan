@@ -59,6 +59,9 @@ import id.serverpenyimpanan.android.ui.external.ExternalScreen
 import id.serverpenyimpanan.android.ui.external.UrlPhotoScreen
 import id.serverpenyimpanan.android.ui.files.FilesScreen
 import id.serverpenyimpanan.android.ui.home.HomeScreen
+import id.serverpenyimpanan.android.ui.home.SearchResultsScreen
+import id.serverpenyimpanan.android.ui.phone.PhoneCleanupScreen
+import id.serverpenyimpanan.android.ui.phone.PhoneFilesScreen
 import id.serverpenyimpanan.android.ui.login.LoginScreen
 import id.serverpenyimpanan.android.ui.login.ServerSetupScreen
 import id.serverpenyimpanan.android.ui.media.GalleryScreen
@@ -175,9 +178,20 @@ private fun MainNav(onChangeServer: () -> Unit) {
             composable(Tab.HOME.route) {
                 HomeScreen(
                     onOpenProfile = { nav.navigate("profile") },
+                    onSearchAll = { nav.navigate("search?q=${Uri.encode(it)}") },
+                    onOpenPhone = { nav.navigate("phone") },
+                    onOpenServerFiles = { nav.switchTab(Tab.FILES.route) },
+                    onOpenExternal = { nav.navigate("external") },
                     onOpenCategory = { key, title -> nav.navigate("category/$key?title=${Uri.encode(title)}") },
                     onOpenFile = openFile,
                     onOpenExternalDisk = { d, label -> nav.navigate("external/${Uri.encode(d)}?path=&title=${Uri.encode(label)}") },
+                )
+            }
+            composable("search?q={q}", arguments = listOf(navArgument("q") { defaultValue = "" })) { e ->
+                SearchResultsScreen(
+                    query = e.arguments?.getString("q").orEmpty(),
+                    onOpenFile = openFile,
+                    onBack = { nav.popBackStack() },
                 )
             }
             composable(
@@ -197,6 +211,7 @@ private fun MainNav(onChangeServer: () -> Unit) {
                 FilesScreen(
                     null, onOpenFolder = { nav.navigate("folder/$it") }, onOpenFile = openFile, onBack = null,
                     onOpenExternal = { nav.navigate("external") },
+                    onOpenPhone = { nav.navigate("phone") },
                 )
             }
             composable("folder/{id}") { e ->
@@ -243,6 +258,7 @@ private fun MainNav(onChangeServer: () -> Unit) {
                     onChangeServer = onChangeServer,
                     onOpenSection = { nav.navigate("settings/$it") },
                     onOpenProfile = { nav.navigate("profile") },
+                    onOpenPhoneCleanup = { nav.navigate("phone-cleanup") },
                 )
             }
             composable("profile") {
@@ -260,6 +276,18 @@ private fun MainNav(onChangeServer: () -> Unit) {
                     onBack = { nav.popBackStack() },
                 )
             }
+            composable(
+                "phone?path={path}",
+                arguments = listOf(navArgument("path") { defaultValue = "" }),
+            ) { e ->
+                PhoneFilesScreen(
+                    path = e.arguments?.getString("path").orEmpty(),
+                    onOpenFolder = { nav.navigate("phone?path=${Uri.encode(it)}") },
+                    onOpenCleanup = { nav.navigate("phone-cleanup") },
+                    onBack = { nav.popBackStack() },
+                )
+            }
+            composable("phone-cleanup") { PhoneCleanupScreen(onBack = { nav.popBackStack() }) }
             composable("external") {
                 ExternalScreen(
                     disk = null, path = "", title = null,

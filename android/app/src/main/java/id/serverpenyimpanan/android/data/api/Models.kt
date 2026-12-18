@@ -520,6 +520,19 @@ data class ExternalExportRequest(val fileId: String, val path: String = "")
 @Serializable
 data class ExternalEjectOut(val ejected: String)
 
+// ---------------- Cek file HP di server ----------------
+@Serializable
+data class FileCheckItem(val name: String, val sizeBytes: Long, val sha256: String? = null)
+
+@Serializable
+data class FileCheckRequest(val items: List<FileCheckItem>)
+
+@Serializable
+data class FileCheckResult(val exists: Boolean, val verified: Boolean)
+
+@Serializable
+data class FileCheckResponse(val items: List<FileCheckResult>)
+
 // ---------------- Kategori ----------------
 @Serializable
 data class CategoryOut(val key: String, val label: String, val count: Int, val sizeBytes: Long)

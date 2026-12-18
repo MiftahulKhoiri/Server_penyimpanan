@@ -154,3 +154,22 @@ class CategoryList(BaseModel):
 
 class FavoriteRequest(BaseModel):
     is_favorite: bool
+
+
+class FileCheckItem(BaseModel):
+    name: Annotated[str, Field(min_length=1, max_length=255)]
+    size_bytes: Annotated[int, Field(ge=0)]
+    sha256: Annotated[str | None, Field(pattern=r"^[0-9a-fA-F]{64}$")] = None
+
+
+class FileCheckRequest(BaseModel):
+    items: Annotated[list[FileCheckItem], Field(max_length=1000)]
+
+
+class FileCheckResult(BaseModel):
+    exists: bool = Field(description="Ada file Anda (bukan di trash) dengan ukuran sama dan nama atau SHA-256 sama")
+    verified: bool = Field(description="SHA-256 dikirim dan cocok persis: aman menghapus salinan di HP")
+
+
+class FileCheckResponse(BaseModel):
+    items: list[FileCheckResult]

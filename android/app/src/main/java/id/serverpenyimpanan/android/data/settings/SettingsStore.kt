@@ -178,6 +178,19 @@ class SettingsStore(context: Context) {
         serverState.value = url
     }
 
+    private val addressesState = MutableStateFlow(
+        prefs.getString(K_SERVER_ADDRESSES, null)?.split("\n")?.filter { it.isNotBlank() }
+            ?: listOfNotNull(prefs.getString(K_SERVER, null)),
+    )
+    /** Semua alamat server yang disimpan (mis. lokal + Tailscale), urut prioritas. */
+    val serverAddresses: StateFlow<List<String>> = addressesState.asStateFlow()
+
+    fun setServerAddresses(list: List<String>) {
+        val clean = list.distinct()
+        prefs.edit().putString(K_SERVER_ADDRESSES, clean.joinToString("\n")).apply()
+        addressesState.value = clean
+    }
+
     fun updateBackup(transform: (BackupSettings) -> BackupSettings) {
         val next = transform(backupState.value)
         prefs.edit()
@@ -211,6 +224,7 @@ class SettingsStore(context: Context) {
 
     companion object {
         private const val K_SERVER = "server_url"
+        private const val K_SERVER_ADDRESSES = "server_addresses"
         private const val K_DEVICE = "device_name"
         private const val K_UI_STYLE = "ui_style"
         private const val K_FONT = "font"
@@ -229,6 +243,9 @@ class SettingsStore(context: Context) {
         private const val K_B_WATERMARK = "backup_watermark"
 
         /** "192.168.1.10:8000" -> "http://192.168.1.10:8000"; buang "/" dan "/api/v1" di akhir. */
+        /** Port bawaan Server_penyimpanan; ditambahkan bila pengguna hanya mengetik IP/nama host. */
+        const val DEFAULT_PORT = 8000
+
         fun normalizeServerUrl(input: String): String? {
             var url = input.trim()
             if (url.isEmpty()) return null
@@ -237,7 +254,11 @@ class SettingsStore(context: Context) {
             if (url.endsWith("/api/v1")) url = url.removeSuffix("/api/v1")
             val parsed = url.toHttpUrlOrNull() ?: return null
             if (parsed.host.isBlank()) return null
-            val port = if (parsed.port != HttpUrl.defaultPort(parsed.scheme)) ":${parsed.port}" else ""
+            // Port ditulis eksplisit? (bagian host setelah "://" sampai "/" berisi ":angka")
+            val authority = url.substringAfter("://").substringBefore("/")
+            val explicitPort = Regex(""":\d+$""").containsMatchIn(authority.substringAfterLast("]"))
+            val effective = if (!explicitPort && parsed.scheme == "http") DEFAULT_PORT else parsed.port
+            val port = if (effective != HttpUrl.defaultPort(parsed.scheme)) ":$effective" else ""
             return "${parsed.scheme}://${parsed.host}$port${parsed.encodedPath.trimEnd('/')}"
         }
     }

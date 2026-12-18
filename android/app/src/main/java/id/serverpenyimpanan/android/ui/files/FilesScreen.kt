@@ -1,5 +1,18 @@
 package id.serverpenyimpanan.android.ui.files
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.layout.Row
+import id.serverpenyimpanan.android.ui.phone.SourceBadge
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -100,6 +113,8 @@ private sealed interface Pending {
     data class DeleteFolder(val folder: FolderOut) : Pending
     data class Info(val file: FileOut) : Pending
     data object NewFolder : Pending
+    data object MoveSelected : Pending
+    data object DeleteSelected : Pending
 }
 
 private fun FileLayout.next(): FileLayout = FileLayout.entries[(ordinal + 1) % FileLayout.entries.size]
@@ -107,7 +122,7 @@ private fun FileLayout.next(): FileLayout = FileLayout.entries[(ordinal + 1) % F
 /** Kotak grid: pratinjau persegi + nama di bawahnya. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun GridTile(name: String, onClick: () -> Unit, onLongClick: () -> Unit, preview: @Composable () -> Unit) {
+private fun GridTile(name: String, onClick: () -> Unit, onLongClick: () -> Unit, preview: @Composable BoxScope.() -> Unit) {
     Column(
         Modifier
             .clip(MaterialTheme.shapes.medium)
@@ -140,6 +155,7 @@ fun FilesScreen(
     onOpenFile: (FileOut) -> Unit,
     onBack: (() -> Unit)?,
     onOpenExternal: (() -> Unit)? = null,
+    onOpenPhone: (() -> Unit)? = null,
     category: String? = null,
     categoryTitle: String? = null,
 ) {
@@ -170,10 +186,51 @@ fun FilesScreen(
         }
     }
 
+    if (vm.duplicates.isNotEmpty()) {
+        val dup = vm.duplicates
+        AlertDialog(
+            onDismissRequest = { vm.resolveDuplicates(false) },
+            title = { Text(if (dup.size == 1) "File sudah ada di server" else "${dup.size} file sudah ada di server") },
+            text = {
+                Text(
+                    "Isi file ini sama persis dengan file yang sudah tersimpan, jadi mengunggah lagi hanya " +
+                        "memakan ruang.\n\n" + dup.take(5).joinToString("\n") { "• ${it.name}" } +
+                        if (dup.size > 5) "\n… dan ${dup.size - 5} lainnya" else "",
+                )
+            },
+            confirmButton = { TextButton(onClick = { vm.resolveDuplicates(false) }) { Text("Lewati") } },
+            dismissButton = { TextButton(onClick = { vm.resolveDuplicates(true) }) { Text("Tetap unggah") } },
+        )
+    }
+
     val title = categoryTitle ?: state.detail?.name ?: "Berkas"
+    BackHandler(enabled = vm.selectMode) { vm.clearSelection() }
     Scaffold(
         topBar = {
-            TopAppBar(
+            if (vm.selectMode) {
+                val n = vm.selected.size
+                TopAppBar(
+                    title = { Text(if (n == 0) "Ketuk file untuk menandai" else "$n dipilih") },
+                    navigationIcon = { IconButton(onClick = vm::clearSelection) { Icon(Icons.Filled.Close, "Batal tandai") } },
+                    actions = {
+                        IconButton(onClick = vm::selectAll) { Icon(Icons.Filled.SelectAll, "Pilih semua") }
+                        IconButton(enabled = n > 0, onClick = { pending = Pending.MoveSelected }) {
+                            Icon(Icons.AutoMirrored.Filled.DriveFileMove, "Pindahkan")
+                        }
+                        IconButton(enabled = n > 0, onClick = { pending = Pending.DeleteSelected }) {
+                            Icon(Icons.Filled.Delete, "Hapus")
+                        }
+                        if (n == 1) {
+                            IconButton(onClick = {
+                                state.files.firstOrNull { it.id in vm.selected }?.let { f ->
+                                    vm.clearSelection()
+                                    pending = Pending.FileMenu(f)
+                                }
+                            }) { Icon(Icons.Filled.MoreVert, "Lainnya") }
+                        }
+                    },
+                )
+            } else TopAppBar(
                 title = {
                     if (searching) {
                         TextField(
@@ -212,6 +269,9 @@ fun FilesScreen(
                         IconButton(onClick = { searching = false; searchText = ""; vm.search("") }) { Icon(Icons.Filled.Close, "Tutup pencarian") }
                     } else {
                         IconButton(onClick = { searching = true }) { Icon(Icons.Filled.Search, "Cari") }
+                        if (state.files.isNotEmpty()) {
+                            IconButton(onClick = { vm.startSelect() }) { Icon(Icons.Filled.Checklist, "Tandai beberapa file") }
+                        }
                     }
                     Box {
                         IconButton(onClick = { sortMenu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, "Urutkan") }
@@ -224,9 +284,6 @@ fun FilesScreen(
                             }
                         }
                     }
-                    if (onOpenExternal != null && !searching) {
-                        IconButton(onClick = onOpenExternal) { Icon(Icons.Filled.Usb, "Disk eksternal (HDD/SSD)") }
-                    }
                     IconButton(onClick = { settings.setFileLayout(layout.next()) }) {
                         Icon(
                             if (layout == FileLayout.GRID) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView,
@@ -237,7 +294,7 @@ fun FilesScreen(
             )
         },
         floatingActionButton = {
-            if (category == null) Box {
+            if (category == null && !vm.selectMode) Box {
                 FloatingActionButton(onClick = { addMenu = true }) { Icon(Icons.Filled.Add, "Tambah") }
                 DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
                     DropdownMenuItem(
@@ -255,7 +312,12 @@ fun FilesScreen(
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
-        Box(Modifier.padding(padding).fillMaxSize()) {
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            SourceBadge(Icons.Filled.Cloud, "Server", MaterialTheme.colorScheme.primary, state.detail?.path?.joinToString("/") { it.name })
+            if (folderId == null && category == null && !searching) {
+                SourceChips(onOpenPhone = onOpenPhone, onOpenExternal = onOpenExternal)
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
             val error = state.error
             when {
                 state.loading && state.files.isEmpty() && state.folders.isEmpty() -> LoadingBox()
@@ -296,10 +358,11 @@ fun FilesScreen(
                                 items(state.files, key = { "f-" + it.id }) { file ->
                                     GridTile(
                                         name = file.name,
-                                        onClick = { onOpenFile(file) },
-                                        onLongClick = { openFileMenu(file) },
+                                        onClick = { if (vm.selectMode) vm.toggle(file.id) else onOpenFile(file) },
+                                        onLongClick = { if (vm.selectMode) vm.toggle(file.id) else vm.startSelect(file.id) },
                                     ) {
                                         FileThumbnail(file, client.thumbnailUrl(file.id), Modifier.fillMaxSize(), iconSize = 40)
+                                        if (vm.selectMode) SelectMark(file.id in vm.selected, Modifier.align(Alignment.TopEnd))
                                     }
                                 }
                                 if (state.loadingMore) item(span = { GridItemSpan(maxLineSpan) }) {
@@ -340,14 +403,17 @@ fun FilesScreen(
                                             Text(if (compact) formatBytes(file.sizeBytes) else "${formatBytes(file.sizeBytes)} · ${formatDateTime(file.createdAt)}")
                                         },
                                         leadingContent = {
-                                            FileThumbnail(file, client.thumbnailUrl(file.id), Modifier.size(if (compact) 32.dp else 44.dp), iconSize = if (compact) 22 else 28)
+                                            Box {
+                                                FileThumbnail(file, client.thumbnailUrl(file.id), Modifier.size(if (compact) 32.dp else 44.dp), iconSize = if (compact) 22 else 28)
+                                                if (vm.selectMode) SelectMark(file.id in vm.selected, Modifier.align(Alignment.TopEnd))
+                                            }
                                         },
                                         trailingContent = {
-                                            IconButton(onClick = { openFileMenu(file) }) { Icon(Icons.Filled.MoreVert, "Menu") }
+                                            if (!vm.selectMode) IconButton(onClick = { openFileMenu(file) }) { Icon(Icons.Filled.MoreVert, "Menu") }
                                         },
                                         modifier = Modifier.combinedClickable(
-                                            onClick = { onOpenFile(file) },
-                                            onLongClick = { openFileMenu(file) },
+                                            onClick = { if (vm.selectMode) vm.toggle(file.id) else onOpenFile(file) },
+                                            onLongClick = { if (vm.selectMode) vm.toggle(file.id) else vm.startSelect(file.id) },
                                         ),
                                     )
                                 }
@@ -357,6 +423,7 @@ fun FilesScreen(
                     }
                 }
             }
+        }
         }
     }
 
@@ -398,6 +465,16 @@ fun FilesScreen(
         Pending.NewFolder -> TextInputDialog(
             title = "Folder baru", initial = "", label = "Nama folder", confirmText = "Buat",
             onConfirm = { vm.createFolder(it); pending = null }, onDismiss = { pending = null },
+        )
+        Pending.MoveSelected -> FolderPickerDialog("Pindahkan ${vm.selected.size} file ke", "Pindahkan",
+            onPick = { vm.moveSelected(it) }, onDismiss = { pending = null })
+        Pending.DeleteSelected -> ConfirmDialog(
+            title = "Hapus ${vm.selected.size} file?",
+            message = "File yang ditandai dipindahkan ke trash dan masih bisa dipulihkan.",
+            confirmText = "Hapus",
+            onConfirm = { vm.deleteSelected() },
+            onDismiss = { pending = null },
+            destructive = true,
         )
         is Pending.MoveFile -> FolderPickerDialog("Pindahkan ke", "Pindahkan",
             onPick = { vm.moveFile(p.file, it) }, onDismiss = { pending = null })
@@ -462,5 +539,40 @@ private fun InfoRow(label: String, value: String) {
     Column(Modifier.padding(vertical = 4.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.outline)
         Text(value, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+
+/** Pilih sumber file: Server (layar ini), HP, atau Disk USB. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SourceChips(onOpenPhone: (() -> Unit)?, onOpenExternal: (() -> Unit)?) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FilterChip(selected = true, onClick = {}, label = { Text("Server") },
+            leadingIcon = { Icon(Icons.Filled.Cloud, null, Modifier.size(18.dp)) })
+        if (onOpenPhone != null) {
+            FilterChip(selected = false, onClick = onOpenPhone, label = { Text("HP") },
+                leadingIcon = { Icon(Icons.Filled.PhoneAndroid, null, Modifier.size(18.dp)) })
+        }
+        if (onOpenExternal != null) {
+            FilterChip(selected = false, onClick = onOpenExternal, label = { Text("Disk USB") },
+                leadingIcon = { Icon(Icons.Filled.Usb, null, Modifier.size(18.dp)) })
+        }
+    }
+}
+
+
+/** Tanda centang untuk file yang ditandai. */
+@Composable
+private fun SelectMark(checked: Boolean, modifier: Modifier = Modifier) {
+    Box(
+        modifier.padding(2.dp).size(20.dp).clip(CircleShape)
+            .background(if (checked) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.35f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (checked) Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(14.dp))
     }
 }

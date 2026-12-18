@@ -1248,6 +1248,92 @@
         "title": "FavoriteRequest",
         "type": "object"
       },
+      "FileCheckItem": {
+        "properties": {
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-fA-F]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256"
+          },
+          "size_bytes": {
+            "minimum": 0.0,
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "size_bytes"
+        ],
+        "title": "FileCheckItem",
+        "type": "object"
+      },
+      "FileCheckRequest": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FileCheckItem"
+            },
+            "maxItems": 1000,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "FileCheckRequest",
+        "type": "object"
+      },
+      "FileCheckResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FileCheckResult"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "FileCheckResponse",
+        "type": "object"
+      },
+      "FileCheckResult": {
+        "properties": {
+          "exists": {
+            "description": "Ada file Anda (bukan di trash) dengan ukuran sama dan nama atau SHA-256 sama",
+            "title": "Exists",
+            "type": "boolean"
+          },
+          "verified": {
+            "description": "SHA-256 dikirim dan cocok persis: aman menghapus salinan di HP",
+            "title": "Verified",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "exists",
+          "verified"
+        ],
+        "title": "FileCheckResult",
+        "type": "object"
+      },
       "FileList": {
         "properties": {
           "items": {
@@ -6236,6 +6322,169 @@
           }
         ],
         "summary": "File Categories",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/api/v1/files/check": {
+      "post": {
+        "description": "Cek file dari HP sudah ada di server (maks 1000 per panggilan). `verified=true` hanya bila\nSHA-256 dikirim dan cocok persis; hanya itu yang aman dipakai untuk menghapus salinan di HP.",
+        "operationId": "check_files",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileCheckResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Tidak terautentikasi"
+          },
+          "404": {
+            "description": "File tidak ditemukan"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Body request terlalu besar"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorOut"
+                }
+              }
+            },
+            "description": "Input tidak valid"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "SSD atau database tidak tersedia (coba lagi; lihat header Retry-After)"
+          }
+        },
+        "security": [
+          {
+            "BearerToken": []
+          }
+        ],
+        "summary": "Check Files",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/api/v1/files/suggest": {
+      "get": {
+        "description": "Saran pencarian dari semua folder: nama yang memuat teks dulu, lalu nama yang mirip\n(toleran salah ketik, mis. \"liburn\" → \"liburan.jpg\").",
+        "operationId": "suggest_files",
+        "parameters": [
+          {
+            "description": "Teks yang diketik",
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "description": "Teks yang diketik",
+              "maxLength": 255,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Tidak terautentikasi"
+          },
+          "404": {
+            "description": "File tidak ditemukan"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Body request terlalu besar"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorOut"
+                }
+              }
+            },
+            "description": "Input tidak valid"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "SSD atau database tidak tersedia (coba lagi; lihat header Retry-After)"
+          }
+        },
+        "security": [
+          {
+            "BearerToken": []
+          }
+        ],
+        "summary": "Suggest Files",
         "tags": [
           "files"
         ]

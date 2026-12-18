@@ -64,25 +64,38 @@ class LoginViewModel(private val app: AppContainer) : ViewModel() {
         else -> null
     }
 
-    fun saveServer(input: String, onDone: () -> Unit) {
+    val savedAlt: String? get() = app.settings.serverAddresses.value.getOrNull(1)
+
+    fun saveServer(input: String, altInput: String, onDone: () -> Unit) {
         val url = SettingsStore.normalizeServerUrl(input)
         if (url == null) {
-            error = "Alamat server tidak valid. Contoh: 192.168.1.10:8000"
+            error = "Alamat server tidak valid. Contoh: 192.168.1.10"
+            return
+        }
+        val alt = if (altInput.isBlank()) null else SettingsStore.normalizeServerUrl(altInput)
+        if (altInput.isNotBlank() && alt == null) {
+            error = "Alamat cadangan tidak valid. Contoh: 100.105.74.106 atau nama-stb.ts.net"
             return
         }
         busy = true
         error = null
         viewModelScope.launch {
-            try {
-                app.settings.setServerUrl(url)
-                apiCall { app.client().api.health() }
-                onDone()
-            } catch (e: ApiException) {
-                // 503 berarti server hidup tetapi SSD/DB bermasalah: tetap lanjut ke login.
-                if (e.status == 503) onDone() else error = e.message
-            } finally {
-                busy = false
+            var lastError: String? = null
+            for (candidate in listOfNotNull(url, alt)) {
+                try {
+                    app.settings.setServerUrl(candidate)
+                    apiCall { app.client().api.health() }
+                    lastError = null
+                    break
+                } catch (e: ApiException) {
+                    // 503 berarti server hidup tetapi SSD/DB bermasalah: tetap lanjut ke login.
+                    lastError = if (e.status == 503) null else e.message
+                    if (lastError == null) break
+                }
             }
+            app.settings.setServerAddresses(listOfNotNull(url, alt))
+            busy = false
+            if (lastError == null) onDone() else error = lastError
         }
     }
 
@@ -117,24 +130,35 @@ class LoginViewModel(private val app: AppContainer) : ViewModel() {
 fun ServerSetupScreen(onSaved: () -> Unit) {
     val vm = appViewModel { LoginViewModel(it) }
     var url by rememberSaveable { mutableStateOf(vm.serverUrl ?: "") }
+    var alt by rememberSaveable { mutableStateOf(vm.savedAlt ?: "") }
     AuthLayout(subtitle = "Masukkan alamat server Raspberry Pi Anda") {
         OutlinedTextField(
             value = url,
             onValueChange = { url = it },
             label = { Text("Alamat server") },
-            placeholder = { Text("192.168.1.10:8000") },
+            placeholder = { Text("192.168.1.10") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = alt,
+            onValueChange = { alt = it },
+            label = { Text("Alamat dari luar rumah (opsional)") },
+            placeholder = { Text("IP atau nama Tailscale, mis. 100.x.x.x") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-            keyboardActions = KeyboardActions(onGo = { vm.saveServer(url, onSaved) }),
+            keyboardActions = KeyboardActions(onGo = { vm.saveServer(url, alt, onSaved) }),
             modifier = Modifier.fillMaxWidth(),
         )
         Text(
-            "Gunakan IP lokal di jaringan rumah, atau IP Tailscale bila dari luar rumah.",
+            "Cukup ketik IP atau nama host; port 8000 ditambahkan otomatis. Bila dua alamat diisi, " +
+                "aplikasi memakai yang bisa dijangkau (lokal di rumah, Tailscale di luar).",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.outline,
         )
         ErrorText(vm.error)
-        Button(onClick = { vm.saveServer(url, onSaved) }, enabled = !vm.busy && url.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = { vm.saveServer(url, alt, onSaved) }, enabled = !vm.busy && url.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
             if (vm.busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Hubungkan")
         }
     }

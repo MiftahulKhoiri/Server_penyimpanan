@@ -44,6 +44,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Di rumah pakai IP lokal, di luar pakai Tailscale: pilih alamat yang bisa dijangkau.
+        lifecycleScope.launch { container.autoSelectServer() }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleShare(intent)

@@ -22,6 +22,9 @@ import id.serverpenyimpanan.android.data.api.MoveFileRequest
 import id.serverpenyimpanan.android.data.api.RenameRequest
 import id.serverpenyimpanan.android.data.api.apiCall
 import id.serverpenyimpanan.android.data.upload.UriChunkSource
+import id.serverpenyimpanan.android.data.api.FileCheckItem
+import id.serverpenyimpanan.android.data.local.checkOnServer
+import id.serverpenyimpanan.android.data.local.sha256Of
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -183,6 +186,53 @@ class FilesViewModel(private val app: AppContainer, val folderId: String?, val c
 
     fun copyFile(file: FileOut, target: String?) = act("Disalin") { apiCall { api.copyFile(file.id, CopyFileRequest(folderId = target)) } }
 
+    // ---------------- Tandai banyak file ----------------
+    var selected by mutableStateOf<Set<String>>(emptySet())
+        private set
+    var selectMode by mutableStateOf(false)
+        private set
+
+    fun startSelect(fileId: String? = null) {
+        selectMode = true
+        selected = fileId?.let { setOf(it) } ?: emptySet()
+    }
+
+    fun toggle(fileId: String) {
+        selected = if (fileId in selected) selected - fileId else selected + fileId
+    }
+
+    fun selectAll() {
+        selected = state.files.map { it.id }.toSet()
+    }
+
+    fun clearSelection() {
+        selectMode = false
+        selected = emptySet()
+    }
+
+    private fun bulk(verb: String, action: suspend (String) -> Unit) {
+        val ids = selected.toList()
+        clearSelection()
+        viewModelScope.launch {
+            var ok = 0
+            var lastError: String? = null
+            for (id in ids) {
+                try {
+                    action(id)
+                    ok++
+                } catch (e: ApiException) {
+                    lastError = e.message
+                }
+            }
+            message = if (lastError == null) "$ok file $verb" else "$ok dari ${ids.size} file $verb. $lastError"
+            refresh()
+        }
+    }
+
+    fun deleteSelected() = bulk("dipindahkan ke trash") { apiCall { api.deleteFile(it) } }
+
+    fun moveSelected(target: String?) = bulk("dipindahkan") { apiCall { api.moveFile(it, MoveFileRequest(target)) } }
+
     fun deleteFile(file: FileOut) = act("\"${file.name}\" dipindahkan ke trash") { apiCall { api.deleteFile(file.id) } }
 
     fun deleteFolder(folder: FolderOut) = act("Folder \"${folder.name}\" dipindahkan ke trash") { apiCall { api.deleteFolder(folder.id) } }
@@ -197,16 +247,52 @@ class FilesViewModel(private val app: AppContainer, val folderId: String?, val c
     }
 
     /** Upload file pilihan pengguna ke folder ini (berjalan di latar belakang). */
+    data class PendingUpload(val uri: Uri, val name: String, val size: Long?)
+
+    /** File yang isinya sudah ada di server; menunggu pilihan "Lewati" / "Tetap unggah". */
+    var duplicates by mutableStateOf<List<PendingUpload>>(emptyList())
+        private set
+    var checking by mutableStateOf(false)
+        private set
+
     fun upload(uris: List<Uri>, context: Context) {
-        for (uri in uris) {
+        val resolver = context.contentResolver
+        val items = uris.map { uri ->
             // Izin baca permanen agar upload tetap bisa berjalan/dilanjutkan setelah aplikasi ditutup.
-            runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            val name = UriChunkSource.queryName(context, uri)
-            val size = UriChunkSource.querySize(context.contentResolver, uri)
-            app.transfers.enqueueUpload(uri, name, folderId, size)
+            runCatching { resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            PendingUpload(uri, UriChunkSource.queryName(context, uri), UriChunkSource.querySize(resolver, uri))
         }
-        message = (if (uris.size == 1) "Upload dimulai" else "${uris.size} file masuk antrean upload") +
+        checking = true
+        message = "Memeriksa apakah file sudah ada di server…"
+        viewModelScope.launch {
+            // Cek isi (SHA-256 + ukuran) supaya file yang sama tidak tersimpan dua kali.
+            val dup = try {
+                val known = items.filter { it.size != null }
+                val checks = known.map { FileCheckItem(it.name, it.size!!, sha256Of(resolver, it.uri)) }
+                val results = checkOnServer(app.client().api, checks)
+                known.filterIndexed { i, _ -> results.getOrNull(i)?.verified == true }
+            } catch (e: ApiException) {
+                emptyList()
+            }
+            checking = false
+            val fresh = items - dup.toSet()
+            enqueue(fresh)
+            duplicates = dup
+            if (dup.isNotEmpty() && fresh.isEmpty()) message = null
+        }
+    }
+
+    private fun enqueue(items: List<PendingUpload>) {
+        if (items.isEmpty()) return
+        items.forEach { app.transfers.enqueueUpload(it.uri, it.name, folderId, it.size) }
+        message = (if (items.size == 1) "Upload dimulai" else "${items.size} file masuk antrean upload") +
             " · jeda/batal lewat tab Transfer atau notifikasi"
+    }
+
+    fun resolveDuplicates(uploadAnyway: Boolean) {
+        val dup = duplicates
+        duplicates = emptyList()
+        if (uploadAnyway) enqueue(dup) else message = "${dup.size} file dilewati karena sudah ada di server"
     }
 
     companion object {

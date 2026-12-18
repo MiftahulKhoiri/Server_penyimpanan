@@ -21,6 +21,9 @@ from app.schemas.files import (
     CopyFileRequest,
     FavoriteRequest,
     FileCategory,
+    FileCheckRequest,
+    FileCheckResponse,
+    FileCheckResult,
     FileList,
     FileOut,
     MediaFilter,
@@ -169,6 +172,27 @@ async def _receive_simple(
         folder_id=target, name=name, temp_path=temp, size=received, sha256=digest,
         client=client_info(request), details={"method": "simple"},
     )
+
+
+@router.get("/suggest", response_model=FileList)
+def suggest_files(
+    user: CurrentUser,
+    db: DbSession,
+    q: Annotated[str, Query(min_length=1, max_length=255, description="Teks yang diketik")],
+    limit: Annotated[int, Query(ge=1, le=100)] = 10,
+) -> FileList:
+    """Saran pencarian dari semua folder: nama yang memuat teks dulu, lalu nama yang mirip
+    (toleran salah ketik, mis. "liburn" → "liburan.jpg")."""
+    rows = file_service.suggest_files(db, user.id, q, limit)
+    return FileList(items=[FileOut.from_model(r) for r in rows], total=len(rows), page=1, page_size=limit)
+
+
+@router.post("/check", response_model=FileCheckResponse)
+def check_files(body: FileCheckRequest, user: CurrentUser, db: DbSession) -> FileCheckResponse:
+    """Cek file dari HP sudah ada di server (maks 1000 per panggilan). `verified=true` hanya bila
+    SHA-256 dikirim dan cocok persis; hanya itu yang aman dipakai untuk menghapus salinan di HP."""
+    results = file_service.check_files(db, user.id, [(i.name, i.size_bytes, i.sha256) for i in body.items])
+    return FileCheckResponse(items=[FileCheckResult(exists=e, verified=v) for e, v in results])
 
 
 @router.get("/categories", response_model=CategoryList)
