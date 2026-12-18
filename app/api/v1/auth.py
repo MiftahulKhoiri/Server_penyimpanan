@@ -3,6 +3,8 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Request, status
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse
 
 from app.core.dependencies import (
     CurrentAuth,
@@ -11,6 +13,7 @@ from app.core.dependencies import (
     LimiterDep,
     SecurityDep,
     SettingsDep,
+    StorageDep,
 )
 from app.core.errors import AppError, forbidden, not_found, unauthorized
 from app.schemas.auth import (
@@ -21,8 +24,9 @@ from app.schemas.auth import (
     SessionOut,
     TokenResponse,
 )
-from app.schemas.user import MessageResponse, UserOut
-from app.services import auth_service
+from app.api.openapi_meta import binary_body
+from app.schemas.user import MessageResponse, ProfileUpdate, UserOut
+from app.services import auth_service, profile_service
 from app.services.activity_service import log_activity
 from app.utils.request_info import client_info
 
@@ -148,6 +152,55 @@ def logout_all(ctx: CurrentAuth, request: Request, db: DbSession) -> MessageResp
 
 @router.get("/me", response_model=UserOut, responses=_AUTH_ERRORS)
 def me(user: CurrentUser) -> UserOut:
+    return UserOut.model_validate(user)
+
+
+@router.patch("/me", response_model=UserOut, responses=_AUTH_ERRORS)
+def update_profile(body: ProfileUpdate, user: CurrentUser, db: DbSession) -> UserOut:
+    """Ganti nama tampilan. Username untuk login tidak berubah."""
+    user.display_name = profile_service.clean_display_name(body.display_name)
+    db.commit()
+    return UserOut.model_validate(user)
+
+
+@router.put(
+    "/me/avatar",
+    response_model=UserOut,
+    responses={**_AUTH_ERRORS, 413: {"description": "Gambar terlalu besar"}, 415: {"description": "Bukan gambar"}},
+    openapi_extra=binary_body("Isi gambar mentah (JPEG/PNG/WebP), maks 15 MiB"),
+)
+async def upload_avatar(request: Request, user: CurrentUser, db: DbSession, storage: StorageDep) -> UserOut:
+    """Ganti foto profil. Gambar dipotong persegi di tengah dan diperkecil ke 512×512 JPEG."""
+    data = bytearray()
+    async for piece in request.stream():
+        data.extend(piece)
+        if len(data) > profile_service.AVATAR_MAX_BYTES:
+            raise AppError(413, "file_too_large", "Foto profil maksimal 15 MiB")
+    if not data:
+        raise AppError(422, "unsupported_image", "Body kosong")
+    await run_in_threadpool(profile_service.save_avatar, storage, user, bytes(data))
+    db.commit()
+    return UserOut.model_validate(user)
+
+
+@router.get(
+    "/me/avatar",
+    response_class=FileResponse,
+    responses={**_AUTH_ERRORS, 200: {"content": {"image/jpeg": {}}}, 404: {"description": "Belum ada foto"}},
+)
+def get_avatar(user: CurrentUser, storage: StorageDep) -> FileResponse:
+    """Foto profil sendiri (JPEG 512×512)."""
+    path = profile_service.avatar_path(storage, user.id)
+    if user.avatar_updated_at is None or not path.is_file():
+        raise not_found("avatar_not_found", "Belum ada foto profil")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@router.delete("/me/avatar", response_model=UserOut, responses=_AUTH_ERRORS)
+def delete_avatar(user: CurrentUser, db: DbSession, storage: StorageDep) -> UserOut:
+    """Hapus foto profil."""
+    profile_service.delete_avatar(storage, user)
+    db.commit()
     return UserOut.model_validate(user)
 
 

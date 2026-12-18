@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -19,6 +19,14 @@ class UserOut(BaseModel):
     storage_quota_bytes: int | None
     created_at: datetime
     last_login_at: datetime | None
+    display_name: str | None = None
+    avatar_updated_at: datetime | None = Field(
+        None, description="Kapan foto profil diganti; null = belum ada foto. Pakai sebagai penanda cache."
+    )
+
+
+class ProfileUpdate(BaseModel):
+    display_name: Annotated[str | None, Field(max_length=64, description="Kosong/null = hapus nama tampilan")] = None
 
 
 class UserList(BaseModel):

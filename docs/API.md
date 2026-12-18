@@ -154,7 +154,11 @@ class TokenAuthenticator(private val store: TokenStore, private val api: AuthApi
 | POST | `/auth/register` | `{username, password, email?}`. Hanya aktif bila `ALLOW_REGISTRATION=true`; bila tidak: `403 registration_disabled` |
 | POST | `/auth/logout` | Akhiri sesi perangkat ini; access token & refresh token langsung tidak berlaku |
 | POST | `/auth/logout-all` | Akhiri semua sesi di semua perangkat |
-| GET | `/auth/me` | Profil: `id, username, email, role, is_active, storage_quota_bytes, created_at, last_login_at` |
+| GET | `/auth/me` | Profil: `id, username, email, role, is_active, storage_quota_bytes, created_at, last_login_at, display_name, avatar_updated_at` |
+| PATCH | `/auth/me` | `{"display_name": "Budi Santoso"}` → ganti nama tampilan (maks 64; kosong = hapus). Username login tidak berubah |
+| PUT | `/auth/me/avatar` | Body = gambar mentah (JPEG/PNG/WebP, maks 15 MiB) → dipotong persegi 512×512 JPEG. `415 unsupported_image` bila bukan gambar |
+| GET | `/auth/me/avatar` | Foto profil JPEG; `404 avatar_not_found` bila belum ada. `avatar_updated_at` di profil bisa dipakai sebagai penanda cache |
+| DELETE | `/auth/me/avatar` | Hapus foto profil |
 | POST | `/auth/change-password` | `{current_password, new_password}`. Semua sesi dicabut; respons berisi **token baru** untuk perangkat ini |
 | GET | `/auth/sessions` | Daftar sesi aktif: `id, device_name, ip_address, user_agent, created_at, last_used_at, expires_at, current` |
 | DELETE | `/auth/sessions/{session_id}` | Cabut satu sesi (misalnya HP yang hilang) |
@@ -619,6 +623,9 @@ saat menerima `503`.
 | 404 | `file_not_found`, `folder_not_found`, `upload_not_found`, `trash_item_not_found`, `session_not_found`, `user_not_found`, `backup_job_not_found`, `not_found` | Tidak ada, atau milik pengguna lain |
 | 404 | `file_data_missing` | Catatan file ada tetapi data fisiknya hilang di SSD (hubungi admin; bisa dipulihkan dari backup) |
 | 404 | `thumbnail_unavailable` | Tidak ada thumbnail untuk file ini |
+| 404 | `avatar_not_found` | Belum ada foto profil |
+| 415 | `unsupported_image` | Foto profil bukan gambar yang didukung |
+| 422 | `image_too_large` | Resolusi foto profil terlalu besar |
 | 404 | `disk_not_found`, `path_not_found` | Disk eksternal dicabut / file atau folder tidak ada di disk |
 | 403 | `permission_denied` | Server tidak punya izin membaca folder di disk eksternal |
 | 422 | `invalid_path`, `not_a_directory`, `not_a_file` | Path disk eksternal tidak valid / jenisnya salah |
@@ -663,6 +670,10 @@ saat menerima `503`.
 | POST | `/api/v1/auth/logout` | user |
 | POST | `/api/v1/auth/logout-all` | user |
 | GET | `/api/v1/auth/me` | user |
+| PATCH | `/api/v1/auth/me` | user |
+| PUT | `/api/v1/auth/me/avatar` | user |
+| GET | `/api/v1/auth/me/avatar` | user |
+| DELETE | `/api/v1/auth/me/avatar` | user |
 | POST | `/api/v1/auth/change-password` | user |
 | GET | `/api/v1/auth/sessions` | user |
 | DELETE | `/api/v1/auth/sessions/{session_id}` | user |

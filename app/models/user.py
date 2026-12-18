@@ -31,6 +31,10 @@ class User(Base):
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
     last_login_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     password_changed_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    # Nama tampilan bebas (boleh spasi); username tetap dipakai untuk login.
+    display_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Waktu foto profil terakhir diganti; None = belum ada foto.
+    avatar_updated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
     @property
     def is_admin(self) -> bool:
