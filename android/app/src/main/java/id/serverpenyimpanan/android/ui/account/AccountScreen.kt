@@ -340,14 +340,8 @@ fun AccountScreen(
                         CpuCard(it)
                     }
                     SectionTitle("Alamat server")
-                    id.serverpenyimpanan.android.ui.common.ServerPicker(Modifier.padding(horizontal = 16.dp))
-                    ListItem(
-                        headlineContent = { Text("Server") },
-                        supportingContent = { Text(serverUrl ?: "-") },
-                        leadingContent = { Icon(Icons.Filled.Dns, null) },
-                        trailingContent = { Text("Ganti", color = MaterialTheme.colorScheme.primary) },
-                        modifier = Modifier.clickable(onClick = onChangeServer),
-                    )
+                    id.serverpenyimpanan.android.ui.common.ServerAddressList()
+                    NavRow("Atur ulang server", Icons.Filled.Dns, onChangeServer)
                 }
                 SettingsSection.KEAMANAN.key -> {
                     NavRow("Ganti password", Icons.Filled.Lock, onOpenPassword)

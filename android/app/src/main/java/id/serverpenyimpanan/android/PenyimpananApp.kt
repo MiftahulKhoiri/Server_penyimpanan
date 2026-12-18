@@ -70,6 +70,13 @@ class AppContainer(context: Context) {
         if (reachable != null && reachable != settings.serverUrl.value) settings.setServerUrl(reachable)
     }
 
+    /** true bila server di [base] menjawab /system/health (dipakai saat menambah alamat). */
+    suspend fun probeServer(base: String): Boolean = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            probeHttp.newCall(okhttp3.Request.Builder().url("$base/api/v1/system/health").build()).execute().use { it.code in 200..503 }
+        }.getOrDefault(false)
+    }
+
     /** Klien HTTP untuk Coil/ExoPlayer; bila server belum diatur, klien kosong tanpa auth. */
     fun okHttp(): OkHttpClient = clientOrNull()?.okHttp ?: emptyHttp
 
