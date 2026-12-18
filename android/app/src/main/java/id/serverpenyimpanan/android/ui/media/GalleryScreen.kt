@@ -1,6 +1,21 @@
 package id.serverpenyimpanan.android.ui.media
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.RadioButton
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.text.style.TextOverflow
+import id.serverpenyimpanan.android.data.settings.GalleryLayout
+import id.serverpenyimpanan.android.data.settings.GallerySort
+import id.serverpenyimpanan.android.ui.common.formatBytes
+import id.serverpenyimpanan.android.ui.common.formatDateTime
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -71,11 +86,19 @@ class MediaListViewModel(private val app: AppContainer, val video: Boolean) : Vi
         private set
     private var page = 0
     private var loadingMore = false
+    var sort by mutableStateOf(app.settings.gallerySort.value)
+        private set
 
     init { refresh() }
 
     private suspend fun fetch(p: Int) = app.client().api.let { api ->
-        apiCall { if (video) api.videos(page = p, pageSize = PAGE) else api.photos(page = p, pageSize = PAGE) }
+        apiCall {
+            if (video) {
+                api.videos(sort = sort.field, order = sort.order, page = p, pageSize = PAGE)
+            } else {
+                api.photos(sort = sort.field, order = sort.order, page = p, pageSize = PAGE)
+            }
+        }
     }
 
     fun refresh() {
@@ -92,6 +115,13 @@ class MediaListViewModel(private val app: AppContainer, val video: Boolean) : Vi
             }
             loading = false
         }
+    }
+
+    fun applySort(next: GallerySort) {
+        if (next == sort) return
+        sort = next
+        items = emptyList()
+        refresh()
     }
 
     fun loadMore() {
@@ -120,21 +150,73 @@ fun mediaListViewModel(video: Boolean): MediaListViewModel =
 @Composable
 fun GalleryScreen(onOpenPhoto: (index: Int) -> Unit, onOpenVideo: (FileOut) -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    Scaffold(topBar = { TopAppBar(title = { Text("Galeri") }) }) { padding ->
+    val settings = LocalContext.current.container.settings
+    val sort by settings.gallerySort.collectAsState()
+    val layout by settings.galleryLayout.collectAsState()
+    var sortMenu by remember { mutableStateOf(false) }
+    var layoutMenu by remember { mutableStateOf(false) }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Galeri") },
+                actions = {
+                    Box {
+                        IconButton(onClick = { sortMenu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, "Urutkan") }
+                        DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                            Text(
+                                "Urutkan",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                            GallerySort.entries.forEach { opt ->
+                                DropdownMenuItem(
+                                    text = { Text(opt.title) },
+                                    leadingIcon = { RadioButton(selected = opt == sort, onClick = null) },
+                                    onClick = { sortMenu = false; settings.setGallerySort(opt) },
+                                )
+                            }
+                        }
+                    }
+                    Box {
+                        IconButton(onClick = { layoutMenu = true }) {
+                            Icon(if (layout == GalleryLayout.DAFTAR) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView, "Tampilan")
+                        }
+                        DropdownMenu(expanded = layoutMenu, onDismissRequest = { layoutMenu = false }) {
+                            Text(
+                                "Tampilan",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                            GalleryLayout.entries.forEach { opt ->
+                                DropdownMenuItem(
+                                    text = { Text(opt.title) },
+                                    leadingIcon = { RadioButton(selected = opt == layout, onClick = null) },
+                                    onClick = { layoutMenu = false; settings.setGalleryLayout(opt) },
+                                )
+                            }
+                        }
+                    }
+                },
+            )
+        },
+    ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             PrimaryTabRow(selectedTabIndex = tab) {
                 Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Foto") })
                 Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Video") })
             }
             val vm = mediaListViewModel(video = tab == 1)
-            MediaGrid(vm, onClick = { index, file -> if (tab == 0) onOpenPhoto(index) else onOpenVideo(file) })
+            LaunchedEffect(vm, sort) { vm.applySort(sort) }
+            MediaGrid(vm, layout, onClick = { index, file -> if (tab == 0) onOpenPhoto(index) else onOpenVideo(file) })
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MediaGrid(vm: MediaListViewModel, onClick: (Int, FileOut) -> Unit) {
+private fun MediaGrid(vm: MediaListViewModel, layout: GalleryLayout, onClick: (Int, FileOut) -> Unit) {
     val client = LocalContext.current.container.client()
     val error = vm.error
     when {
@@ -151,29 +233,54 @@ private fun MediaGrid(vm: MediaListViewModel, onClick: (Int, FileOut) -> Unit) {
                     }
                 }
                 LaunchedEffect(nearEnd, vm.items.size) { if (nearEnd) vm.loadMore() }
-                // Kelompokkan per tanggal unggah (server mengurutkan terbaru dulu).
-                val groups = remember(vm.items) { vm.items.withIndex().groupBy { formatDate(it.value.createdAt) } }
+                // Kelompokkan per tanggal unggah bila urutannya menurut tanggal; selain itu satu kelompok tanpa judul.
+                val byDate = vm.sort.byDate
+                val groups = remember(vm.items, byDate) {
+                    if (byDate) vm.items.withIndex().groupBy { formatDate(it.value.createdAt) } else mapOf("" to vm.items.withIndex().toList())
+                }
+                val list = layout == GalleryLayout.DAFTAR
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(110.dp),
+                    columns = if (list) GridCells.Fixed(1) else GridCells.Adaptive(layout.cellDp.dp),
                     state = grid,
                     contentPadding = PaddingValues(2.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     groups.forEach { (date, entries) ->
-                        item(span = { GridItemSpan(maxLineSpan) }, key = "h-$date") {
-                            Text(date, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(8.dp, 12.dp, 8.dp, 4.dp))
+                        if (date.isNotEmpty()) {
+                            item(span = { GridItemSpan(maxLineSpan) }, key = "h-$date") {
+                                Text(date, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(8.dp, 12.dp, 8.dp, 4.dp))
+                            }
                         }
                         items(entries, key = { it.value.id }) { (index, file) ->
-                            Box(
-                                Modifier.padding(2.dp).aspectRatio(1f).clip(RoundedCornerShape(4.dp))
-                                    .clickable { onClick(index, file) },
-                            ) {
-                                FileThumbnail(file, client.thumbnailUrl(file.id), Modifier.fillMaxSize(), iconSize = 36)
-                                if (vm.video) {
-                                    Icon(
-                                        Icons.Filled.PlayCircle, null, tint = Color.White,
-                                        modifier = Modifier.align(Alignment.Center).fillMaxWidth(0.35f).aspectRatio(1f),
-                                    )
+                            if (list) {
+                                ListItem(
+                                    headlineContent = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    supportingContent = { Text("${formatBytes(file.sizeBytes)} · ${formatDateTime(file.createdAt)}") },
+                                    leadingContent = {
+                                        Box(Modifier.size(56.dp).clip(RoundedCornerShape(6.dp))) {
+                                            FileThumbnail(file, client.thumbnailUrl(file.id), Modifier.fillMaxSize(), iconSize = 28)
+                                            if (vm.video) {
+                                                Icon(
+                                                    Icons.Filled.PlayCircle, null, tint = Color.White,
+                                                    modifier = Modifier.align(Alignment.Center).size(24.dp),
+                                                )
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.clickable { onClick(index, file) },
+                                )
+                            } else {
+                                Box(
+                                    Modifier.padding(2.dp).aspectRatio(1f).clip(RoundedCornerShape(4.dp))
+                                        .clickable { onClick(index, file) },
+                                ) {
+                                    FileThumbnail(file, client.thumbnailUrl(file.id), Modifier.fillMaxSize(), iconSize = 36)
+                                    if (vm.video) {
+                                        Icon(
+                                            Icons.Filled.PlayCircle, null, tint = Color.White,
+                                            modifier = Modifier.align(Alignment.Center).fillMaxWidth(0.35f).aspectRatio(1f),
+                                        )
+                                    }
                                 }
                             }
                         }

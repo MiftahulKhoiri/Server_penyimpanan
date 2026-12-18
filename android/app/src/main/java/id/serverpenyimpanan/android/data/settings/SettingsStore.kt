@@ -41,6 +41,36 @@ enum class FileLayout(val key: String, val title: String) {
     }
 }
 
+/** Urutan media di Galeri. */
+enum class GallerySort(val key: String, val title: String, val field: String, val order: String) {
+    TERBARU("terbaru", "Terbaru", "created_at", "desc"),
+    TERLAMA("terlama", "Terlama", "created_at", "asc"),
+    NAMA("nama", "Nama (A–Z)", "name", "asc"),
+    TERBESAR("terbesar", "Terbesar", "size", "desc"),
+    TERKECIL("terkecil", "Terkecil", "size", "asc"),
+    ;
+
+    /** Pengelompokan per tanggal hanya masuk akal bila diurutkan menurut tanggal. */
+    val byDate: Boolean get() = field == "created_at"
+
+    companion object {
+        fun fromKey(key: String?): GallerySort = entries.firstOrNull { it.key == key } ?: TERBARU
+    }
+}
+
+/** Ukuran/tampilan media di Galeri. */
+enum class GalleryLayout(val key: String, val title: String, val cellDp: Int) {
+    KECIL("kecil", "Grid kecil", 80),
+    SEDANG("sedang", "Grid sedang", 110),
+    BESAR("besar", "Grid besar", 170),
+    DAFTAR("daftar", "Daftar", 0),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): GalleryLayout = entries.firstOrNull { it.key == key } ?: SEDANG
+    }
+}
+
 /** Setelan non-rahasia (alamat server, backup otomatis). Token ada di TokenStore terenkripsi. */
 class SettingsStore(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -74,6 +104,22 @@ class SettingsStore(context: Context) {
     fun setFileLayout(layout: FileLayout) {
         prefs.edit().putString(K_FILE_LAYOUT, layout.key).apply()
         fileLayoutState.value = layout
+    }
+
+    private val gallerySortState = MutableStateFlow(GallerySort.fromKey(prefs.getString(K_GALLERY_SORT, null)))
+    val gallerySort: StateFlow<GallerySort> = gallerySortState.asStateFlow()
+
+    fun setGallerySort(sort: GallerySort) {
+        prefs.edit().putString(K_GALLERY_SORT, sort.key).apply()
+        gallerySortState.value = sort
+    }
+
+    private val galleryLayoutState = MutableStateFlow(GalleryLayout.fromKey(prefs.getString(K_GALLERY_LAYOUT, null)))
+    val galleryLayout: StateFlow<GalleryLayout> = galleryLayoutState.asStateFlow()
+
+    fun setGalleryLayout(layout: GalleryLayout) {
+        prefs.edit().putString(K_GALLERY_LAYOUT, layout.key).apply()
+        galleryLayoutState.value = layout
     }
 
     fun setServerUrl(url: String) {
@@ -118,6 +164,8 @@ class SettingsStore(context: Context) {
         private const val K_UI_STYLE = "ui_style"
         private const val K_FILE_SORT = "file_sort"
         private const val K_FILE_LAYOUT = "file_layout"
+        private const val K_GALLERY_SORT = "gallery_sort"
+        private const val K_GALLERY_LAYOUT = "gallery_layout"
         private const val K_B_ENABLED = "backup_enabled"
         private const val K_B_VIDEOS = "backup_videos"
         private const val K_B_WIFI = "backup_wifi_only"
