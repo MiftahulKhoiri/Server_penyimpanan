@@ -29,7 +29,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ClearAll
+import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Error
@@ -67,9 +67,9 @@ fun TransfersScreen() {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Transfer") },
+                title = { Text("Riwayat transfer") },
                 actions = {
-                    IconButton(onClick = { transfers.clearFinished() }) { Icon(Icons.Filled.ClearAll, "Bersihkan yang selesai") }
+                    IconButton(onClick = { transfers.clearFinished() }) { Icon(Icons.Filled.CleaningServices, "Bersihkan riwayat yang selesai") }
                 },
             )
         },
