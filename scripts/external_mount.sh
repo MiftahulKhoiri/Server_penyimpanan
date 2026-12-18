@@ -4,8 +4,10 @@
 #   external_mount.sh mount   sdb1
 #   external_mount.sh unmount sdb1
 #
-# Aman: selalu READ-ONLY, tidak pernah memformat/menulis. Disk yang sudah ter-mount di tempat
-# lain atau tercatat di /etc/fstab (mis. HDD backup) dilewati.
+# Disk di-mount BACA-TULIS (NTFS/exFAT/FAT dimiliki user layanan supaya server bisa menulis).
+# Kalau mount baca-tulis gagal (mis. NTFS "dirty"/hibernasi Windows), dicoba ulang hanya-baca.
+# Tidak pernah memformat. Disk yang sudah ter-mount di tempat lain atau tercatat di /etc/fstab
+# (mis. HDD backup) dilewati. Lepas dengan aman lewat aplikasi (helper: op eject_external).
 set -euo pipefail
 
 ROOT="${EXTERNAL_DISKS_ROOT:-/media/penyimpanan}"
@@ -42,16 +44,18 @@ do_mount() {
     if [ -n "$uuid" ] && grep -Eq "^[[:space:]]*UUID=\"?${uuid}\"?[[:space:]]" /etc/fstab; then
         log "$dev ($uuid) tercatat di /etc/fstab, dilewati"; exit 0
     fi
+    uid="$(getent passwd "$SERVICE_USER" | cut -d: -f3 || true)"
+    uid="${uid:-0}"
     gid="$(getent group "$SERVICE_USER" | cut -d: -f3 || true)"
     gid="${gid:-0}"
-    base="ro,nosuid,nodev,noexec,noatime"
+    base="nosuid,nodev,noexec,noatime"
     case "$fstype" in
         ntfs)
             types=(ntfs3 ntfs-3g)
-            opts="$base,uid=0,gid=$gid,umask=0022" ;;
+            opts="$base,uid=$uid,gid=$gid,umask=0022" ;;
         exfat|vfat)
             types=("$fstype")
-            opts="$base,uid=0,gid=$gid,umask=0022" ;;
+            opts="$base,uid=$uid,gid=$gid,umask=0022" ;;
         ext2|ext3|ext4|xfs|btrfs|f2fs)
             types=("$fstype")
             opts="$base" ;;
@@ -69,12 +73,14 @@ do_mount() {
     done
     install -d -m 0755 "$ROOT" "$mp" "$STATE_DIR"
 
-    for t in "${types[@]}"; do
-        if mount -t "$t" -o "$opts" "$dev" "$mp" 2>/dev/null; then
-            printf '%s\n' "$mp" >"$state"
-            log "terpasang: $dev ($fstype) di $mp (read-only)"
-            exit 0
-        fi
+    for mode in rw ro; do
+        for t in "${types[@]}"; do
+            if mount -t "$t" -o "$mode,$opts" "$dev" "$mp" 2>/dev/null; then
+                printf '%s\n' "$mp" >"$state"
+                log "terpasang: $dev ($fstype) di $mp ($mode)"
+                exit 0
+            fi
+        done
     done
     rmdir "$mp" 2>/dev/null || true
     log "gagal me-mount $dev ($fstype)"

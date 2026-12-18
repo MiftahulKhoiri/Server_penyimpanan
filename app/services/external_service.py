@@ -1,9 +1,10 @@
 """Disk eksternal (HDD/SSD portabel) yang dibaca langsung tanpa diindeks ke database.
 
-Disk USB di-mount otomatis read-only ke EXTERNAL_DISKS_ROOT/<nama> oleh aturan udev
-(lihat deploy/99-penyimpanan-external.rules). Modul ini hanya MEMBACA: tidak pernah menulis,
-mengganti nama, atau menghapus apa pun di disk eksternal. Semua path dari klien diselesaikan
-lalu dicek tetap berada di dalam disk (symlink keluar disk ditolak).
+Disk USB di-mount otomatis ke EXTERNAL_DISKS_ROOT/<nama> oleh aturan udev
+(lihat deploy/99-penyimpanan-external.rules). Pengguna bisa membaca, menulis (upload, folder
+baru, ganti nama) dan menghapus. Semua path dari klien diselesaikan lalu dicek tetap berada di
+dalam disk (symlink keluar disk ditolak). Operasi tulis dihitung per disk supaya "Lepas dengan
+aman" menolak selama masih ada yang menulis.
 """
 
 from __future__ import annotations
@@ -14,17 +15,21 @@ import os
 import re
 import shutil
 import stat
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.core.errors import AppError, not_found
+from app.core.errors import AppError, conflict, not_found, unprocessable
 from app.models import StoredFile, User
 from app.schemas.external import ExternalDiskOut, ExternalEntryOut, ExternalSort
 from app.services import file_service, media_service
 from app.services.storage_paths import DIR_MODE, StoragePaths
+from app.utils.filenames import numbered_name, validate_name
 from app.utils.mime import media_type_for
 from app.utils.request_info import ClientInfo
 
@@ -239,3 +244,158 @@ def import_file(
         )
     finally:
         reservation.release()
+
+
+# ---------------- Tulis / hapus ----------------
+_writers: dict[str, int] = {}
+_writers_lock = threading.Lock()
+
+
+@contextmanager
+def writing(disk_id: str) -> Iterator[None]:
+    """Tandai disk sedang ditulisi (dipakai "Lepas dengan aman" untuk menolak pelepasan)."""
+    with _writers_lock:
+        _writers[disk_id] = _writers.get(disk_id, 0) + 1
+    try:
+        yield
+    finally:
+        with _writers_lock:
+            _writers[disk_id] -= 1
+            if _writers[disk_id] <= 0:
+                del _writers[disk_id]
+
+
+def active_writes(disk_id: str) -> int:
+    with _writers_lock:
+        return _writers.get(disk_id, 0)
+
+
+def ensure_writable(settings: Settings, disk_id: str) -> Path:
+    base = disk_base(settings, disk_id)
+    _, ro = _mount_info(base)
+    if settings.EXTERNAL_DISKS_REQUIRE_MOUNT and ro:
+        raise conflict("disk_read_only", "Disk ini terpasang hanya-baca (filesystem rusak atau tidak didukung untuk ditulis)")
+    return base
+
+
+def _clean_name(raw: str) -> str:
+    try:
+        return validate_name(raw)
+    except ValueError as exc:
+        raise unprocessable("invalid_name", str(exc)) from exc
+
+
+def os_error(exc: OSError) -> AppError:
+    if isinstance(exc, PermissionError):
+        return AppError(403, "permission_denied", "Server tidak punya izin menulis di lokasi ini")
+    if exc.errno == 28:  # ENOSPC
+        return AppError(507, "insufficient_storage", "Disk eksternal penuh")
+    if exc.errno == 30:  # EROFS
+        return conflict("disk_read_only", "Disk ini terpasang hanya-baca")
+    return AppError(500, "disk_io_error", f"Gagal menulis ke disk: {exc.strerror or exc}")
+
+
+def _dir_target(settings: Settings, disk_id: str, rel: str) -> tuple[Path, Path]:
+    ensure_writable(settings, disk_id)
+    root, target = resolve(settings, disk_id, rel)
+    if not target.is_dir():
+        raise AppError(422, "not_a_directory", "Path ini adalah file, bukan folder")
+    return root, target
+
+
+def unique_child(parent: Path, name: str) -> Path:
+    candidate = parent / name
+    number = 1
+    while candidate.exists() or candidate.is_symlink():
+        candidate = parent / numbered_name(name, number)
+        number += 1
+    return candidate
+
+
+def make_folder(settings: Settings, disk_id: str, rel: str, name: str) -> ExternalEntryOut:
+    root, parent = _dir_target(settings, disk_id, rel)
+    target = parent / _clean_name(name)
+    if target.exists():
+        raise conflict("name_conflict", "Sudah ada file/folder dengan nama itu")
+    with writing(disk_id):
+        try:
+            target.mkdir()
+        except OSError as exc:
+            raise os_error(exc) from exc
+    return _entry(root, target, target.stat())
+
+
+def rename(settings: Settings, disk_id: str, rel: str, new_name: str) -> ExternalEntryOut:
+    ensure_writable(settings, disk_id)
+    root, src = resolve(settings, disk_id, rel)
+    if src == root:
+        raise unprocessable("invalid_path", "Akar disk tidak bisa diganti nama")
+    dest = src.parent / _clean_name(new_name)
+    if dest.exists() and dest != src:
+        raise conflict("name_conflict", "Sudah ada file/folder dengan nama itu")
+    with writing(disk_id):
+        try:
+            src.rename(dest)
+        except OSError as exc:
+            raise os_error(exc) from exc
+    return _entry(root, dest, dest.stat())
+
+
+def delete(settings: Settings, disk_id: str, rel: str) -> None:
+    """Hapus PERMANEN file atau folder (beserta isinya) dari disk eksternal."""
+    ensure_writable(settings, disk_id)
+    root, target = resolve(settings, disk_id, rel)
+    if target == root:
+        raise unprocessable("invalid_path", "Akar disk tidak bisa dihapus")
+    with writing(disk_id):
+        try:
+            if target.is_dir() and not target.is_symlink():
+                shutil.rmtree(target)
+            else:
+                target.unlink()
+        except OSError as exc:
+            raise os_error(exc) from exc
+
+
+def upload_target(settings: Settings, disk_id: str, rel: str, filename: str) -> tuple[Path, Path, str]:
+    """(root, folder tujuan, nama bersih) untuk upload; file ditulis ke .part lalu di-rename."""
+    root, parent = _dir_target(settings, disk_id, rel)
+    return root, parent, _clean_name(filename)
+
+
+def finish_upload(root: Path, parent: Path, name: str, temp: Path) -> ExternalEntryOut:
+    dest = unique_child(parent, name)
+    try:
+        temp.rename(dest)
+    except OSError as exc:
+        temp.unlink(missing_ok=True)
+        raise os_error(exc) from exc
+    return _entry(root, dest, dest.stat())
+
+
+def export_file(
+    settings: Settings, storage: StoragePaths, disk_id: str, rel: str, row: StoredFile
+) -> ExternalEntryOut:
+    """Salin file dari server ke folder di disk eksternal (nama bentrok diberi nomor)."""
+    root, parent = _dir_target(settings, disk_id, rel)
+    src = file_service.physical_path(storage, row)
+    dest = unique_child(parent, row.name)
+    temp = parent / f".penyimpanan-{os.getpid()}-{threading.get_ident()}.part"
+    with writing(disk_id):
+        try:
+            shutil.copyfile(src, temp)
+            with open(temp, "rb") as fh:
+                os.fsync(fh.fileno())
+            temp.rename(dest)
+        except OSError as exc:
+            temp.unlink(missing_ok=True)
+            raise os_error(exc) from exc
+    return _entry(root, dest, dest.stat())
+
+
+def free_bytes(path: Path) -> int | None:
+    try:
+        st = os.statvfs(path)
+    except OSError:
+        return None
+    return st.f_bavail * st.f_frsize

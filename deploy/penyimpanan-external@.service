@@ -1,5 +1,5 @@
 [Unit]
-Description=Disk eksternal %I (read-only) untuk Server_penyimpanan
+Description=Disk eksternal %I untuk Server_penyimpanan
 BindsTo=dev-%i.device
 After=dev-%i.device
 

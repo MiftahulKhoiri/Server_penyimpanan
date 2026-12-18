@@ -1,4 +1,4 @@
-# Server_penyimpanan: disk USB (HDD/SSD portabel) di-mount otomatis READ-ONLY saat dicolok
+# Server_penyimpanan: disk USB (HDD/SSD portabel) di-mount otomatis (baca-tulis) saat dicolok
 # ke /media/penyimpanan/<nama> lewat layanan penyimpanan-external@<dev>.service.
-# Saat dicabut, layanan berhenti (BindsTo) dan mount dilepas. Disk tidak pernah ditulisi.
+# Lepaskan dulu lewat aplikasi ("Lepas dengan aman") sebelum dicabut. Disk tidak pernah diformat.
 ACTION=="add", SUBSYSTEM=="block", ENV{ID_BUS}=="usb", ENV{ID_FS_USAGE}=="filesystem", TAG+="systemd", ENV{SYSTEMD_WANTS}+="penyimpanan-external@%k.service"

@@ -132,8 +132,8 @@ class Settings(BaseSettings):
     MEDIA_TOOL_TIMEOUT_SECONDS: int = Field(30, ge=5, le=600)
 
     # --- Disk eksternal (HDD/SSD portabel, dibaca langsung) ---
-    # Disk USB yang dicolok di-mount otomatis (read-only) ke <root>/<nama> oleh aturan udev
-    # dari scripts/install_pi.sh; server hanya membaca dan tidak pernah menulis ke sana.
+    # Disk USB yang dicolok di-mount otomatis (baca-tulis) ke <root>/<nama> oleh aturan udev
+    # dari scripts/install_pi.sh; bisa dibaca, ditulis, dihapus, dan dilepas dengan aman.
     EXTERNAL_DISKS_ENABLED: bool = True
     EXTERNAL_DISKS_ROOT: Path = Path("/media/penyimpanan")
     # false = hanya admin yang boleh melihat isi disk eksternal.

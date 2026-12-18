@@ -43,3 +43,26 @@ class ExternalEntryList(BaseModel):
 class ExternalImportRequest(BaseModel):
     path: Annotated[str, Field(min_length=1, max_length=4096)]
     folder_id: Annotated[str | None, Field(max_length=36)] = None
+
+
+class ExternalFolderCreate(BaseModel):
+    path: Annotated[str, Field(max_length=4096, description="Folder induk; kosong = akar disk")] = ""
+    name: Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class ExternalRenameRequest(BaseModel):
+    path: Annotated[str, Field(min_length=1, max_length=4096)]
+    new_name: Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class ExternalPathRequest(BaseModel):
+    path: Annotated[str, Field(min_length=1, max_length=4096)]
+
+
+class ExternalExportRequest(BaseModel):
+    file_id: Annotated[str, Field(min_length=1, max_length=36)]
+    path: Annotated[str, Field(max_length=4096, description="Folder tujuan di disk; kosong = akar")] = ""
+
+
+class ExternalEjectOut(BaseModel):
+    ejected: str

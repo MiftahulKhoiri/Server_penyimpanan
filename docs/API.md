@@ -431,10 +431,13 @@ apa pun tidak dimuat utuh ke RAM. Access token berlaku 15 menit: untuk video pan
 
 ### Disk eksternal (HDD/SSD portabel)
 
-Disk USB yang dicolok ke server di-mount otomatis **read-only** ke `/media/penyimpanan/<nama>`
+Disk USB yang dicolok ke server di-mount otomatis **baca-tulis** ke `/media/penyimpanan/<nama>`
 (aturan udev dari `scripts/install_pi.sh`; NTFS, exFAT, FAT32, ext4). Isinya dibaca langsung,
-tidak diindeks ke database, dan server tidak pernah menulis ke disk itu. Disk yang dicabut
-otomatis hilang dari daftar. Default hanya admin (`EXTERNAL_DISKS_ALLOW_USERS=false`).
+tidak diindeks ke database. Kalau mount baca-tulis gagal (mis. NTFS yang belum di-shutdown bersih
+dari Windows), disk dipasang hanya-baca dan `read_only=true`. Pada ext4/xfs/btrfs izin tulis
+mengikuti pemilik folder di disk itu. Disk yang dicabut otomatis hilang dari daftar, tetapi
+**gunakan "Lepas dengan aman" (`/eject`) sebelum mencabut** supaya data tidak rusak.
+Default hanya admin (`EXTERNAL_DISKS_ALLOW_USERS=false`).
 
 | Method | Path | Keterangan |
 |---|---|---|
@@ -443,9 +446,17 @@ otomatis hilang dari daftar. Default hanya admin (`EXTERNAL_DISKS_ALLOW_USERS=fa
 | GET | `/external/disks/{disk_id}/file` | Isi file (`path`), mendukung `Range`; `download=true` untuk `attachment` |
 | GET | `/external/disks/{disk_id}/thumbnail` | Thumbnail JPEG foto/video (`path`), di-cache di SSD dengan `ETag` |
 | POST | `/external/disks/{disk_id}/import` | `{"path": "...", "folder_id": null}` → salin file ke penyimpanan server, balas `FileOut` (201) |
+| POST | `/external/disks/{disk_id}/upload` | Body = isi file mentah, query `filename` dan `path` (folder tujuan). Ditulis ke `.part` lalu di-rename; nama bentrok diberi nomor. Balas entri (201) |
+| POST | `/external/disks/{disk_id}/folders` | `{"path": "<folder induk>", "name": "..."}` → folder baru (201) |
+| PATCH | `/external/disks/{disk_id}/rename` | `{"path": "...", "new_name": "..."}` → ganti nama file/folder |
+| POST | `/external/disks/{disk_id}/delete` | `{"path": "..."}` → hapus **permanen** file/folder beserta isinya (tidak masuk trash) |
+| POST | `/external/disks/{disk_id}/export` | `{"file_id": "...", "path": "<folder tujuan>"}` → salin file dari server ke disk (201) |
+| POST | `/external/disks/{disk_id}/eject` | Lepas dengan aman: `sync` lalu lepas mount. `409 disk_busy` selama ada upload/salin/hapus yang berjalan; `409 device_busy` bila file di disk masih terbuka. Balas `{"ejected": "<disk_id>"}` |
 
 Error khusus: `404 disk_not_found` (disk dicabut), `404 path_not_found`, `422 invalid_path`
-(path keluar disk), `422 not_a_directory` / `not_a_file`, `403 permission_denied` (izin baca).
+(path keluar disk), `422 not_a_directory` / `not_a_file`, `403 permission_denied` (izin baca/tulis),
+`409 name_conflict`, `409 disk_read_only` (disk terpasang hanya-baca), `409 disk_busy`,
+`507 insufficient_storage` (disk penuh), `500 disk_io_error` (kesalahan baca/tulis disk).
 
 ---
 
@@ -617,6 +628,7 @@ saat menerima `503`.
 | 409 | `username_taken`, `email_taken`, `user_exists` | Akun bentrok |
 | 409 | `upload_incomplete`, `upload_not_active`, `upload_busy`, `upload_already_completed` | Lihat [bagian 4](#kode-error-upload-dan-tindakan-klien) |
 | 409 | `backup_running` | Backup lain sedang berjalan |
+| 409 | `disk_read_only`, `disk_busy` | Disk eksternal hanya-baca / masih ada proses tulis saat dilepas |
 | 409 | `busy`, `mount_point_busy`, `mount_point_not_empty`, `mount_point_conflict`, `mounted_elsewhere`, `used_by_other_role`, `device_busy`, `no_change`, `not_mounted` | Pemasangan disk bentrok dengan keadaan sekarang (lihat `detail`) |
 | 409 | `cannot_demote_self`, `cannot_delete_self`, `last_admin`, `user_has_data` | Aturan pengamanan admin |
 | 410 | `upload_expired` | Sesi upload kedaluwarsa |
@@ -632,6 +644,7 @@ saat menerima `503`.
 | 429 | `too_many_attempts` | Terlalu banyak login gagal (header `Retry-After`) |
 | 429 | `too_many_uploads` | Terlalu banyak upload aktif |
 | 500 | `internal_error` | Kesalahan tak terduga (detail hanya ada di log server) |
+| 500 | `disk_io_error` | Gagal membaca/menulis disk eksternal |
 | 502 | `mount_failed`, `umount_failed`, `fstab_invalid`, `lsblk_failed`, `config_inconsistent`, `service_start_failed`, `service_unhealthy`, `helper_timeout`, `helper_bad_response` | Perintah sistem di helper pemasangan disk gagal (lihat `detail`) |
 | 503 | `primary_storage_unavailable`, `database_unavailable`, `database_error` | SSD/database tidak tersedia; coba lagi setelah `Retry-After` |
 | 503 | `backup_unavailable`, `thumbnail_busy` | HDD tidak tersedia / thumbnail sedang dibuat |
@@ -687,6 +700,12 @@ saat menerima `503`.
 | GET | `/api/v1/external/disks/{disk_id}/file` | admin* |
 | GET | `/api/v1/external/disks/{disk_id}/thumbnail` | admin* |
 | POST | `/api/v1/external/disks/{disk_id}/import` | admin* |
+| POST | `/api/v1/external/disks/{disk_id}/upload` | admin* |
+| POST | `/api/v1/external/disks/{disk_id}/folders` | admin* |
+| PATCH | `/api/v1/external/disks/{disk_id}/rename` | admin* |
+| POST | `/api/v1/external/disks/{disk_id}/delete` | admin* |
+| POST | `/api/v1/external/disks/{disk_id}/export` | admin* |
+| POST | `/api/v1/external/disks/{disk_id}/eject` | admin* |
 | GET | `/api/v1/storage/status` | user |
 | GET | `/api/v1/storage/ssd` | admin |
 | GET | `/api/v1/storage/hdd` | admin |

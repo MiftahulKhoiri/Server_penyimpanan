@@ -57,6 +57,11 @@ DISABLED_PREFIX = "# [dinonaktifkan server-penyimpanan] "
 BACKUPS_KEEP = 5
 HEALTH_WAIT_SECONDS = 120
 IGNORED_DISK_PREFIXES = ("zram", "ram", "mtdblock")
+# Disk eksternal (HDD/SSD portabel) yang di-mount otomatis oleh scripts/external_mount.sh.
+EXTERNAL_ROOT = "/media/penyimpanan"
+EXTERNAL_STATE_DIR = "/run/penyimpanan-external"
+EXTERNAL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+KNAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 
 DEFAULTS = {
     "PRIMARY_MOUNT_POINT": "/mnt/ssd",
@@ -250,7 +255,7 @@ def count_fstab_errors(output: str) -> int:
 
 # ---------------------------------------------------------------- unit systemd
 def rewrite_unit(text: str, ssd_mount: str, hdd_mount: str) -> str:
-    line = f"ReadWritePaths=-{ssd_mount} -{hdd_mount} -{RUN_DIR}"
+    line = f"ReadWritePaths=-{ssd_mount} -{hdd_mount} -{RUN_DIR} -{EXTERNAL_ROOT}"
     new, count = re.subn(r"(?m)^ReadWritePaths=.*$", line, text, count=1)
     if count:
         return new
@@ -874,6 +879,38 @@ class StorageHelper:
         except OSError:
             pass
 
+    # ---------- disk eksternal ----------
+    def op_eject_external(self, name: Any) -> tuple[dict, None]:
+        """Lepas dengan aman: sync, lalu hentikan layanan mount disk itu (yang melepas mount-nya)."""
+        if not isinstance(name, str) or not EXTERNAL_NAME_RE.fullmatch(name):
+            raise HelperError("invalid_mount_point", "Nama disk tidak valid")
+        mount_point = f"{EXTERNAL_ROOT}/{name}"
+        if mount_point not in self.sys.mounts():
+            raise HelperError("not_mounted", "Disk sudah tidak terpasang")
+        kname = None
+        state_dir = self.sys.path(EXTERNAL_STATE_DIR)
+        if state_dir.is_dir():
+            for entry in state_dir.iterdir():
+                try:
+                    if entry.read_text(encoding="utf-8").strip() == mount_point and KNAME_RE.fullmatch(entry.name):
+                        kname = entry.name
+                except OSError:
+                    continue
+        self.sys.run(["sync"], timeout=300)
+        if kname:
+            result = self.sys.run(["systemctl", "stop", f"penyimpanan-external@{kname}.service"], timeout=120)
+        else:
+            result = self.sys.run(["umount", mount_point], timeout=120)
+        if mount_point in self.sys.mounts():
+            detail = (result.stderr or "").strip()[:300]
+            raise HelperError("device_busy", f"Disk masih dipakai, tutup file yang sedang dibuka lalu coba lagi. {detail}".strip())
+        try:
+            self.sys.path(mount_point).rmdir()
+        except OSError:
+            pass
+        log(f"disk eksternal dilepas dengan aman: {mount_point}")
+        return {"ejected": name}, None
+
     # ---------- dispatch ----------
     def handle(self, request: dict) -> tuple[dict, Continuation | None]:
         op = request.get("op")
@@ -887,6 +924,8 @@ class StorageHelper:
             return self.op_mount(request.get("role"), request.get("uuid"))  # type: ignore[arg-type]
         if op == "unmount":
             return self.op_unmount(request.get("role"))  # type: ignore[arg-type]
+        if op == "eject_external":
+            return self.op_eject_external(request.get("name"))
         if op == "set_mount_point":
             return self.op_set_mount_point(request.get("role"), request.get("mount_point"))  # type: ignore[arg-type]
         raise HelperError("unknown_op", f"Operasi tidak dikenal: {op!r}")

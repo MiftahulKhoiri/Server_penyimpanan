@@ -36,7 +36,7 @@ LimitNOFILE=4096
 # Baris ReadWritePaths diperbarui otomatis bila lokasi mount diubah dari aplikasi.
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=-@PRIMARY_MOUNT@ -@BACKUP_MOUNT@ -/run/server-penyimpanan-storage
+ReadWritePaths=-@PRIMARY_MOUNT@ -@BACKUP_MOUNT@ -/run/server-penyimpanan-storage -/media/penyimpanan
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
