@@ -71,8 +71,9 @@ class PhoneCleanupViewModel(private val app: AppContainer) : ViewModel() {
             try {
                 state = State.Scanning("Mencari file di HP…", null)
                 val all = withContext(Dispatchers.IO) {
-                    PhoneStorage.cleanupFolders.flatMap { dir ->
-                        File(PhoneStorage.root, dir).walkTopDown()
+                    val roots = PhoneStorage.volumes(app.context).map { it.root }
+                    roots.flatMap { r -> PhoneStorage.cleanupFolders.map { File(r, it) } }.flatMap { folder ->
+                        folder.walkTopDown()
                             .onEnter { !it.name.startsWith(".") }
                             .filter { it.isFile && !it.name.startsWith(".") && it.length() > 0 }
                             .toList()

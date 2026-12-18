@@ -1,5 +1,8 @@
 package id.serverpenyimpanan.android.ui.phone
 
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import android.content.ActivityNotFoundException
 import android.media.MediaScannerConnection
 import android.net.Uri
@@ -34,6 +37,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.SdCard
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -140,22 +144,55 @@ class PhoneFilesViewModel(private val app: AppContainer, val path: String) : Vie
     }
 }
 
-/** Label sumber yang selalu tampil di atas daftar: HP / Server / Disk USB. */
+/** Satu bagian alamat; [onClick] null = bagian aktif (tidak bisa diketuk). */
+data class Crumb(val name: String, val onClick: (() -> Unit)?)
+
+/**
+ * Label sumber + alamat folder yang selalu tampil di atas daftar (HP / Server / Disk USB).
+ * Tiap bagian alamat bisa diketuk untuk langsung lompat ke folder itu; bisa digeser kalau panjang.
+ */
 @Composable
-fun SourceBadge(icon: ImageVector, label: String, color: Color, path: String?) {
+fun SourceBadge(icon: ImageVector, label: String, color: Color, crumbs: List<Crumb>, onRoot: (() -> Unit)? = null) {
+    val scroll = androidx.compose.foundation.rememberScrollState()
+    LaunchedEffect(crumbs.size) { scroll.scrollTo(scroll.maxValue) }
     Row(
-        Modifier.fillMaxWidth().background(color.copy(alpha = 0.10f)).padding(horizontal = 16.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().background(color.copy(alpha = 0.10f)).horizontalScroll(scroll)
+            .padding(horizontal = 12.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, tint = color, modifier = Modifier.size(18.dp))
+        val rootClickable = onRoot != null && crumbs.isNotEmpty()
         Text(
-            label + (path?.takeIf { it.isNotBlank() }?.let { " · /$it" } ?: ""),
+            label,
             style = MaterialTheme.typography.labelMedium,
             color = color,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 6.dp),
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                .then(if (rootClickable) Modifier.clickable { onRoot?.invoke() } else Modifier)
+                .padding(horizontal = 6.dp, vertical = 6.dp),
         )
+        crumbs.forEach { c ->
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = color.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
+            Text(
+                c.name,
+                style = MaterialTheme.typography.labelMedium,
+                color = color,
+                fontWeight = if (c.onClick == null) androidx.compose.ui.text.font.FontWeight.Bold else null,
+                maxLines = 1,
+                modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                    .then(if (c.onClick != null) Modifier.clickable { c.onClick.invoke() } else Modifier)
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+            )
+        }
+    }
+}
+
+/** Ubah path "a/b/c" jadi bagian alamat; bagian terakhir aktif. [open] menerima path tujuan. */
+fun pathCrumbs(path: String, open: (String) -> Unit, rename: (Int, String) -> String = { _, n -> n }): List<Crumb> {
+    val parts = path.split("/").filter { it.isNotBlank() }
+    return parts.mapIndexed { i, name ->
+        val target = parts.take(i + 1).joinToString("/")
+        Crumb(rename(i, name), if (i == parts.lastIndex) null else ({ open(target) }))
     }
 }
 
@@ -179,7 +216,12 @@ fun PhoneFilesScreen(
     LaunchedEffect(access) { if (access) vm.load() }
     var menuFor by remember { mutableStateOf<File?>(null) }
     var deleteFor by remember { mutableStateOf<File?>(null) }
-    val title = if (path.isBlank()) "File di HP" else File(path).name
+    val title = when {
+        path.isBlank() -> "File di HP"
+        path.startsWith("@") && !path.contains("/") -> "Kartu SD"
+        else -> File(path).name
+    }
+    val volumes = remember { PhoneStorage.volumes(context) }
 
     Scaffold(
         topBar = {
@@ -199,7 +241,31 @@ fun PhoneFilesScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            SourceBadge(Icons.Filled.PhoneAndroid, "HP", PhoneColor, path)
+            SourceBadge(
+                Icons.Filled.PhoneAndroid, "HP", PhoneColor,
+                pathCrumbs(path, onOpenFolder) { i, n -> if (i == 0 && n.startsWith("@")) "Kartu SD" else n },
+                onRoot = { onOpenFolder("") },
+            )
+            // Pilihan lokasi di akar: memori internal / kartu SD (bila ada).
+            val atRoot = path.isBlank() || (path.startsWith("@") && !path.contains("/"))
+            if (access && atRoot && volumes.size > 1) {
+                androidx.compose.foundation.layout.Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    volumes.forEach { v ->
+                        val target = if (v.id.isBlank()) "" else "@${v.id}"
+                        androidx.compose.material3.FilterChip(
+                            selected = path == target,
+                            onClick = { if (path != target) onOpenFolder(target) },
+                            label = { Text(v.label, maxLines = 1) },
+                            leadingIcon = {
+                                Icon(if (v.id.isBlank()) Icons.Filled.PhoneAndroid else Icons.Filled.SdCard, null, Modifier.size(18.dp))
+                            },
+                        )
+                    }
+                }
+            }
             if (!access) {
                 Column(
                     Modifier.fillMaxSize().padding(24.dp),

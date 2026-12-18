@@ -341,6 +341,25 @@ def rename(settings: Settings, disk_id: str, rel: str, new_name: str) -> Externa
     return _entry(root, dest, dest.stat())
 
 
+def move(settings: Settings, disk_id: str, rel: str, target_dir: str) -> ExternalEntryOut:
+    """Pindahkan file/folder ke folder lain di disk yang sama. Nama bentrok diberi nomor "(1)"."""
+    root, dest_dir = _dir_target(settings, disk_id, target_dir)
+    _, src = resolve(settings, disk_id, rel)
+    if src == root:
+        raise unprocessable("invalid_path", "Akar disk tidak bisa dipindah")
+    if src.parent == dest_dir:
+        return _entry(root, src, src.stat())
+    if src.is_dir() and (dest_dir == src or dest_dir.is_relative_to(src)):
+        raise conflict("folder_cycle", "Folder tidak bisa dipindah ke dalam dirinya sendiri")
+    dest = unique_child(dest_dir, src.name)
+    with writing(disk_id):
+        try:
+            src.rename(dest)
+        except OSError as exc:
+            raise os_error(exc) from exc
+    return _entry(root, dest, dest.stat())
+
+
 def delete(settings: Settings, disk_id: str, rel: str) -> None:
     """Hapus PERMANEN file atau folder (beserta isinya) dari disk eksternal."""
     ensure_writable(settings, disk_id)

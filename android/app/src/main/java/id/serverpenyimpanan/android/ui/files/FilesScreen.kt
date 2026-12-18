@@ -313,7 +313,14 @@ fun FilesScreen(
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            SourceBadge(Icons.Filled.Cloud, "Server", MaterialTheme.colorScheme.primary, state.detail?.path?.joinToString("/") { it.name })
+            val trail = state.detail?.path.orEmpty()
+            SourceBadge(
+                Icons.Filled.Cloud, "Server", MaterialTheme.colorScheme.primary,
+                trail.drop(1).mapIndexed { i, crumb ->
+                    id.serverpenyimpanan.android.ui.phone.Crumb(crumb.name, if (i == trail.size - 2) null else ({ onOpenFolder(crumb.id) }))
+                },
+                onRoot = trail.firstOrNull()?.let { root -> { onOpenFolder(root.id) } },
+            )
             if (folderId == null && category == null && !searching) {
                 SourceChips(onOpenPhone = onOpenPhone, onOpenExternal = onOpenExternal)
             }
@@ -567,7 +574,7 @@ private fun SourceChips(onOpenPhone: (() -> Unit)?, onOpenExternal: (() -> Unit)
 
 /** Tanda centang untuk file yang ditandai. */
 @Composable
-private fun SelectMark(checked: Boolean, modifier: Modifier = Modifier) {
+internal fun SelectMark(checked: Boolean, modifier: Modifier = Modifier) {
     Box(
         modifier.padding(2.dp).size(20.dp).clip(CircleShape)
             .background(if (checked) MaterialTheme.colorScheme.primary else Color.Black.copy(alpha = 0.35f)),

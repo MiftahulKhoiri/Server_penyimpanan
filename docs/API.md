@@ -455,6 +455,7 @@ Default hanya admin (`EXTERNAL_DISKS_ALLOW_USERS=false`).
 | POST | `/external/disks/{disk_id}/upload` | Body = isi file mentah, query `filename` dan `path` (folder tujuan). Ditulis ke `.part` lalu di-rename; nama bentrok diberi nomor. Balas entri (201) |
 | POST | `/external/disks/{disk_id}/folders` | `{"path": "<folder induk>", "name": "..."}` → folder baru (201) |
 | PATCH | `/external/disks/{disk_id}/rename` | `{"path": "...", "new_name": "..."}` → ganti nama file/folder |
+| POST | `/external/disks/{disk_id}/move` | `{"path": "...", "target": "folder/tujuan"}` → pindahkan file/folder ke folder lain di disk yang sama (nama bentrok diberi nomor; `409 folder_cycle` bila ke dalam dirinya sendiri) |
 | POST | `/external/disks/{disk_id}/delete` | `{"path": "..."}` → hapus **permanen** file/folder beserta isinya (tidak masuk trash) |
 | POST | `/external/disks/{disk_id}/export` | `{"file_id": "...", "path": "<folder tujuan>"}` → salin file dari server ke disk (201) |
 | POST | `/external/disks/{disk_id}/eject` | Lepas dengan aman: `sync` lalu lepas mount. `409 disk_busy` selama ada upload/salin/hapus yang berjalan; `409 device_busy` bila file di disk masih terbuka. Balas `{"ejected": "<disk_id>"}` |
@@ -725,6 +726,7 @@ saat menerima `503`.
 | POST | `/api/v1/external/disks/{disk_id}/upload` | admin* |
 | POST | `/api/v1/external/disks/{disk_id}/folders` | admin* |
 | PATCH | `/api/v1/external/disks/{disk_id}/rename` | admin* |
+| POST | `/api/v1/external/disks/{disk_id}/move` | admin* |
 | POST | `/api/v1/external/disks/{disk_id}/delete` | admin* |
 | POST | `/api/v1/external/disks/{disk_id}/export` | admin* |
 | POST | `/api/v1/external/disks/{disk_id}/eject` | admin* |

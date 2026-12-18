@@ -178,3 +178,17 @@ def test_eject_busy_and_helper_missing(ext):
     resp = client.post(f"{API}/disks/HDD_Saya/eject", headers=admin)
     assert resp.status_code == 503 and resp.json()["code"] == "storage_helper_unavailable"
     assert client.post(f"{API}/disks/Tidak_Ada/eject", headers=admin).json()["code"] == "disk_not_found"
+
+
+def test_move_within_disk(ext):
+    client, admin, _, disk = ext
+    (disk / "Asal").mkdir()
+    (disk / "Asal" / "a.txt").write_text("x")
+    (disk / "Tujuan").mkdir()
+    (disk / "Tujuan" / "a.txt").write_text("lama")
+    r = client.post(f"{API}/disks/HDD_Saya/move", json={"path": "Asal/a.txt", "target": "Tujuan"}, headers=admin)
+    assert r.status_code == 200, r.text
+    assert r.json()["path"] == "Tujuan/a (1).txt"
+    assert not (disk / "Asal" / "a.txt").exists()
+    cycle = client.post(f"{API}/disks/HDD_Saya/move", json={"path": "Tujuan", "target": "Tujuan"}, headers=admin)
+    assert cycle.status_code == 409

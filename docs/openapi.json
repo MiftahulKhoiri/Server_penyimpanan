@@ -1358,6 +1358,28 @@
         "title": "ExternalImportRequest",
         "type": "object"
       },
+      "ExternalMoveRequest": {
+        "properties": {
+          "path": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          },
+          "target": {
+            "default": "",
+            "description": "Folder tujuan di disk yang sama; kosong = akar",
+            "maxLength": 4096,
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "ExternalMoveRequest",
+        "type": "object"
+      },
       "ExternalPathRequest": {
         "properties": {
           "path": {
@@ -5891,6 +5913,99 @@
           }
         ],
         "summary": "Import External File",
+        "tags": [
+          "external"
+        ]
+      }
+    },
+    "/api/v1/external/disks/{disk_id}/move": {
+      "post": {
+        "description": "Pindahkan file/folder ke folder lain di disk yang sama (nama bentrok diberi nomor).",
+        "operationId": "move_external_entry",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "disk_id",
+            "required": true,
+            "schema": {
+              "title": "Disk Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExternalMoveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalEntryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Tidak terautentikasi"
+          },
+          "403": {
+            "description": "Bukan admin / server tidak punya izin menulis di folder itu"
+          },
+          "404": {
+            "description": "Disk/path tidak ditemukan"
+          },
+          "409": {
+            "description": "Nama sudah dipakai / disk hanya-baca"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Body request terlalu besar"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationErrorOut"
+                }
+              }
+            },
+            "description": "Input tidak valid"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "SSD atau database tidak tersedia (coba lagi; lihat header Retry-After)"
+          },
+          "507": {
+            "description": "Disk eksternal penuh"
+          }
+        },
+        "security": [
+          {
+            "BearerToken": []
+          }
+        ],
+        "summary": "Move External Entry",
         "tags": [
           "external"
         ]

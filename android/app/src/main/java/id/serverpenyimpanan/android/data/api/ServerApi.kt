@@ -299,6 +299,9 @@ interface ServerApi {
     @PATCH("external/disks/{disk}/rename")
     suspend fun externalRename(@Path("disk") disk: String, @Body body: ExternalRenameRequest): ExternalEntry
 
+    @POST("external/disks/{disk}/move")
+    suspend fun externalMove(@Path("disk") disk: String, @Body body: ExternalMoveRequest): ExternalEntry
+
     @POST("external/disks/{disk}/delete")
     suspend fun externalDelete(@Path("disk") disk: String, @Body body: ExternalPathRequest): MessageResponse
 

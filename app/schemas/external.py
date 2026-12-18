@@ -55,6 +55,11 @@ class ExternalRenameRequest(BaseModel):
     new_name: Annotated[str, Field(min_length=1, max_length=255)]
 
 
+class ExternalMoveRequest(BaseModel):
+    path: Annotated[str, Field(min_length=1, max_length=4096)]
+    target: Annotated[str, Field(max_length=4096, description="Folder tujuan di disk yang sama; kosong = akar")] = ""
+
+
 class ExternalPathRequest(BaseModel):
     path: Annotated[str, Field(min_length=1, max_length=4096)]
 

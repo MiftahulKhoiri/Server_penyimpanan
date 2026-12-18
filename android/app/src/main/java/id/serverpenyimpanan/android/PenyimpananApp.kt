@@ -22,6 +22,7 @@ import okhttp3.OkHttpClient
 
 /** Dependensi aplikasi (DI manual, cukup untuk aplikasi sebesar ini). */
 class AppContainer(context: Context) {
+    val context: Context = context.applicationContext
     val settings = SettingsStore(context)
     val tokens: TokenStorage = EncryptedTokenStore(context)
     val uploadState: UploadStateStore = PrefsUploadStateStore(context)

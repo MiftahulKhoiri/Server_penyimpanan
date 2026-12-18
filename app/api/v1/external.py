@@ -27,6 +27,7 @@ from app.schemas.external import (
     ExternalExportRequest,
     ExternalFolderCreate,
     ExternalImportRequest,
+    ExternalMoveRequest,
     ExternalPathRequest,
     ExternalRenameRequest,
     ExternalSort,
@@ -176,6 +177,14 @@ def rename_external_entry(
 ) -> ExternalEntryOut:
     """Ganti nama file/folder di disk eksternal (tetap di folder yang sama)."""
     return external_service.rename(settings, disk_id, body.path, body.new_name)
+
+
+@router.post("/disks/{disk_id}/move", response_model=ExternalEntryOut, responses=WRITE_RESPONSES)
+def move_external_entry(
+    disk_id: str, body: ExternalMoveRequest, user: ExternalUser, settings: SettingsDep
+) -> ExternalEntryOut:
+    """Pindahkan file/folder ke folder lain di disk yang sama (nama bentrok diberi nomor)."""
+    return external_service.move(settings, disk_id, body.path, body.target)
 
 
 @router.post("/disks/{disk_id}/delete", response_model=MessageResponse, responses=WRITE_RESPONSES)

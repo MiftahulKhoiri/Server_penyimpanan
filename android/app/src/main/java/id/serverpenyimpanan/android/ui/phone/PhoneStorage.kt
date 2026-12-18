@@ -30,14 +30,48 @@ object PhoneStorage {
 
     val legacyPermissions = arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE)
 
-    /** Path relatif dari akar penyimpanan HP; kosong = akar. Path di luar akar ditolak. */
+    /** Lokasi penyimpanan HP: memori internal (id "") dan kartu SD / USB OTG (id = nama folder di /storage). */
+    data class Volume(val id: String, val label: String, val root: File)
+
+    fun volumes(context: Context): List<Volume> {
+        val list = mutableListOf(Volume("", "Memori internal", root))
+        val manager = context.getSystemService(android.os.storage.StorageManager::class.java) ?: return list
+        manager.storageVolumes.filter { it.isRemovable && it.state == Environment.MEDIA_MOUNTED }.forEach { v ->
+            val dir = if (Build.VERSION.SDK_INT >= 30) v.directory else v.uuid?.let { File("/storage/$it") }
+            if (dir != null && dir.canonicalPath != root.canonicalPath) {
+                list += Volume(dir.name, v.getDescription(context) ?: "Kartu SD", dir)
+            }
+        }
+        return list
+    }
+
+    /** Akar untuk path: "@<id>/..." = kartu SD /storage/<id>, selain itu memori internal. */
+    private fun split(relative: String): Pair<File, String> {
+        if (!relative.startsWith("@")) return root to relative
+        val id = relative.drop(1).substringBefore("/")
+        if (id.isBlank() || id.contains("..")) return root to ""
+        return File("/storage", id) to relative.drop(1).substringAfter("/", "")
+    }
+
+    /** Path relatif (lihat [split]) → File; path di luar akarnya ditolak (kembali ke akar). */
     fun resolve(relative: String): File {
-        val base = root.canonicalFile
-        val target = File(base, relative).canonicalFile
+        val (volumeRoot, rest) = split(relative)
+        val base = volumeRoot.canonicalFile
+        val target = File(base, rest).canonicalFile
         return if (target.path == base.path || target.path.startsWith(base.path + File.separator)) target else base
     }
 
-    fun relative(file: File): String = file.canonicalFile.relativeTo(root.canonicalFile).path
+    fun relative(file: File): String {
+        val path = file.canonicalFile
+        val internal = root.canonicalFile
+        if (path.path == internal.path || path.path.startsWith(internal.path + File.separator)) return path.relativeTo(internal).path
+        val parts = path.path.removePrefix("/storage/").split("/", limit = 2)
+        return "@" + parts[0] + (parts.getOrNull(1)?.let { "/$it" } ?: "")
+    }
+
+    /** Path untuk ditampilkan: "@1234-ABCD/DCIM" → "Kartu SD/DCIM". */
+    fun displayPath(relative: String): String =
+        if (relative.startsWith("@")) "Kartu SD" + relative.drop(1).substringAfter("/", "").let { if (it.isBlank()) "" else "/$it" } else relative
 
     fun mimeOf(file: File): String =
         MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"

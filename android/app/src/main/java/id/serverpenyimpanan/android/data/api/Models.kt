@@ -508,6 +508,9 @@ data class ExternalDisk(
 )
 
 @Serializable
+data class ExternalMoveRequest(val path: String, val target: String)
+
+@Serializable
 data class ExternalDiskList(val items: List<ExternalDisk>)
 
 @Serializable
