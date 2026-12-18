@@ -7,6 +7,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import id.serverpenyimpanan.android.data.settings.FileLayout
+import id.serverpenyimpanan.android.ui.files.SortOption
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -178,6 +184,9 @@ fun AccountScreen(
     val backup by container.settings.backup.collectAsState()
     val uiStyle by container.settings.uiStyle.collectAsState()
     var appIcon by remember { mutableStateOf(AppIcon.current(context)) }
+    val fileLayout by container.settings.fileLayout.collectAsState()
+    val fileSortKey by container.settings.fileSort.collectAsState()
+    var sortMenu by remember { mutableStateOf(false) }
     var confirmLogoutAll by remember { mutableStateOf(false) }
 
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
@@ -276,6 +285,38 @@ fun AccountScreen(
                             appIcon = icon
                             context.toast("Ikon diganti. Layar utama HP butuh beberapa detik untuk memperbarui.")
                         }
+                    }
+                }
+            }
+
+            Text(
+                "Tampilan file",
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+            )
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FileLayout.entries.forEach { l ->
+                    FilterChip(
+                        selected = fileLayout == l,
+                        onClick = { container.settings.setFileLayout(l) },
+                        label = { Text(l.title) },
+                    )
+                }
+            }
+            Box {
+                ListItem(
+                    headlineContent = { Text("Urutan file") },
+                    supportingContent = { Text(SortOption.fromKey(fileSortKey).label) },
+                    leadingContent = { Icon(Icons.AutoMirrored.Filled.Sort, null) },
+                    modifier = Modifier.clickable { sortMenu = true },
+                )
+                DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                    SortOption.entries.forEach { opt ->
+                        DropdownMenuItem(
+                            text = { Text(opt.label) },
+                            leadingIcon = { RadioButton(selected = opt == SortOption.fromKey(fileSortKey), onClick = null) },
+                            onClick = { sortMenu = false; container.settings.setFileSort(opt.name) },
+                        )
                     }
                 }
             }

@@ -26,10 +26,17 @@ import kotlinx.coroutines.launch
 
 enum class SortOption(val label: String, val field: String, val order: String) {
     NAME("Nama (A–Z)", "name", "asc"),
-    NEWEST("Terbaru", "created_at", "desc"),
-    OLDEST("Terlama", "created_at", "asc"),
+    NAME_DESC("Nama (Z–A)", "name", "desc"),
+    NEWEST("Terbaru diunggah", "created_at", "desc"),
+    OLDEST("Terlama diunggah", "created_at", "asc"),
+    UPDATED("Terakhir diubah", "updated_at", "desc"),
     LARGEST("Terbesar", "size", "desc"),
     SMALLEST("Terkecil", "size", "asc"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): SortOption = entries.firstOrNull { it.name == key } ?: NAME
+    }
 }
 
 data class FilesState(
@@ -48,7 +55,7 @@ class FilesViewModel(private val app: AppContainer, val folderId: String?) : Vie
         private set
     var query by mutableStateOf("")
         private set
-    var sort by mutableStateOf(SortOption.NAME)
+    var sort by mutableStateOf(SortOption.fromKey(app.settings.fileSort.value))
         private set
     /** Pesan singkat untuk Snackbar (null setelah ditampilkan). */
     var message by mutableStateOf<String?>(null)
@@ -120,7 +127,15 @@ class FilesViewModel(private val app: AppContainer, val folderId: String?) : Vie
         refresh()
     }
 
+    /** Urutan disimpan di setelan sehingga berlaku di semua folder dan setelah aplikasi dibuka ulang. */
     fun changeSort(option: SortOption) {
+        app.settings.setFileSort(option.name)
+        applySort(option)
+    }
+
+    /** Terapkan urutan (mis. setelah diubah dari Pengaturan) tanpa menyimpan ulang. */
+    fun applySort(option: SortOption) {
+        if (option == sort) return
         sort = option
         refresh()
     }
@@ -128,6 +143,8 @@ class FilesViewModel(private val app: AppContainer, val folderId: String?) : Vie
     private fun sortFolders(list: List<FolderOut>) = when (sort) {
         SortOption.NEWEST -> list.sortedByDescending { it.createdAt }
         SortOption.OLDEST -> list.sortedBy { it.createdAt }
+        SortOption.UPDATED -> list.sortedByDescending { it.updatedAt }
+        SortOption.NAME_DESC -> list.sortedByDescending { it.name.lowercase() }
         else -> list.sortedBy { it.name.lowercase() }
     }
 

@@ -3,6 +3,21 @@ package id.serverpenyimpanan.android.ui.files
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import id.serverpenyimpanan.android.data.settings.FileLayout
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -86,6 +101,36 @@ private sealed interface Pending {
     data object NewFolder : Pending
 }
 
+private fun FileLayout.next(): FileLayout = FileLayout.entries[(ordinal + 1) % FileLayout.entries.size]
+
+/** Kotak grid: pratinjau persegi + nama di bawahnya. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun GridTile(name: String, onClick: () -> Unit, onLongClick: () -> Unit, preview: @Composable () -> Unit) {
+    Column(
+        Modifier
+            .clip(MaterialTheme.shapes.medium)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(4.dp),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(MaterialTheme.shapes.medium)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) { preview() }
+        Text(
+            name,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp),
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun FilesScreen(
@@ -104,6 +149,11 @@ fun FilesScreen(
     var searchText by remember { mutableStateOf("") }
     var sortMenu by remember { mutableStateOf(false) }
     var addMenu by remember { mutableStateOf(false) }
+    val settings = context.container.settings
+    val layout by settings.fileLayout.collectAsState()
+    val sortKey by settings.fileSort.collectAsState()
+    // Urutan bisa diubah dari Pengaturan; terapkan ke folder yang sedang terbuka.
+    LaunchedEffect(sortKey) { vm.applySort(SortOption.fromKey(sortKey)) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) vm.upload(uris, context)
@@ -170,6 +220,12 @@ fun FilesScreen(
                             }
                         }
                     }
+                    IconButton(onClick = { settings.setFileLayout(layout.next()) }) {
+                        Icon(
+                            if (layout == FileLayout.GRID) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView,
+                            "Ganti tampilan (sekarang: ${layout.title})",
+                        )
+                    }
                 },
             )
         },
@@ -202,44 +258,94 @@ fun FilesScreen(
                     if (state.folders.isEmpty() && state.files.isEmpty()) {
                         EmptyBox(Icons.Filled.FolderOpen, if (vm.query.isNotBlank()) "Tidak ada hasil untuk \"${vm.query}\"" else "Folder ini kosong")
                     } else {
-                        val listState = rememberLazyListState()
-                        val nearEnd by remember {
-                            derivedStateOf {
-                                val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                                last >= listState.layoutInfo.totalItemsCount - 10
+                        val openFolderMenu: (FolderOut) -> Unit = { pending = Pending.FolderMenu(it) }
+                        val openFileMenu: (FileOut) -> Unit = { pending = Pending.FileMenu(it) }
+                        if (layout == FileLayout.GRID) {
+                            val gridState = rememberLazyGridState()
+                            val nearEnd by remember {
+                                derivedStateOf {
+                                    val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                                    last >= gridState.layoutInfo.totalItemsCount - 12
+                                }
                             }
-                        }
-                        LaunchedEffect(nearEnd, state.files.size) { if (nearEnd) vm.loadMore() }
-                        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-                            items(state.folders, key = { "d-" + it.id }) { folder ->
-                                ListItem(
-                                    headlineContent = { Text(folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                    supportingContent = { Text(formatDateTime(folder.createdAt)) },
-                                    leadingContent = { Icon(FolderIcon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(40.dp)) },
-                                    trailingContent = {
-                                        IconButton(onClick = { pending = Pending.FolderMenu(folder) }) { Icon(Icons.Filled.MoreVert, "Menu") }
-                                    },
-                                    modifier = Modifier.combinedClickable(
+                            LaunchedEffect(nearEnd, state.files.size) { if (nearEnd) vm.loadMore() }
+                            LazyVerticalGrid(
+                                columns = GridCells.Adaptive(104.dp),
+                                state = gridState,
+                                contentPadding = PaddingValues(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                items(state.folders, key = { "d-" + it.id }) { folder ->
+                                    GridTile(
+                                        name = folder.name,
                                         onClick = { onOpenFolder(folder.id) },
-                                        onLongClick = { pending = Pending.FolderMenu(folder) },
-                                    ),
-                                )
-                            }
-                            items(state.files, key = { "f-" + it.id }) { file ->
-                                ListItem(
-                                    headlineContent = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                    supportingContent = { Text("${formatBytes(file.sizeBytes)} · ${formatDateTime(file.createdAt)}") },
-                                    leadingContent = { FileThumbnail(file, client.thumbnailUrl(file.id), Modifier.size(44.dp)) },
-                                    trailingContent = {
-                                        IconButton(onClick = { pending = Pending.FileMenu(file) }) { Icon(Icons.Filled.MoreVert, "Menu") }
-                                    },
-                                    modifier = Modifier.combinedClickable(
+                                        onLongClick = { openFolderMenu(folder) },
+                                    ) {
+                                        Icon(FolderIcon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(52.dp))
+                                    }
+                                }
+                                items(state.files, key = { "f-" + it.id }) { file ->
+                                    GridTile(
+                                        name = file.name,
                                         onClick = { onOpenFile(file) },
-                                        onLongClick = { pending = Pending.FileMenu(file) },
-                                    ),
-                                )
+                                        onLongClick = { openFileMenu(file) },
+                                    ) {
+                                        FileThumbnail(file, client.thumbnailUrl(file.id), Modifier.fillMaxSize(), iconSize = 40)
+                                    }
+                                }
+                                if (state.loadingMore) item(span = { GridItemSpan(maxLineSpan) }) {
+                                    LoadingBox(Modifier.fillMaxWidth().padding(16.dp))
+                                }
                             }
-                            if (state.loadingMore) item { LoadingBox(Modifier.fillMaxWidth().padding(16.dp)) }
+                        } else {
+                            val compact = layout == FileLayout.RINGKAS
+                            val listState = rememberLazyListState()
+                            val nearEnd by remember {
+                                derivedStateOf {
+                                    val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                                    last >= listState.layoutInfo.totalItemsCount - 10
+                                }
+                            }
+                            LaunchedEffect(nearEnd, state.files.size) { if (nearEnd) vm.loadMore() }
+                            LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                                items(state.folders, key = { "d-" + it.id }) { folder ->
+                                    ListItem(
+                                        headlineContent = { Text(folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        supportingContent = if (compact) null else { { Text(formatDateTime(folder.createdAt)) } },
+                                        leadingContent = {
+                                            Icon(FolderIcon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(if (compact) 28.dp else 40.dp))
+                                        },
+                                        trailingContent = {
+                                            IconButton(onClick = { openFolderMenu(folder) }) { Icon(Icons.Filled.MoreVert, "Menu") }
+                                        },
+                                        modifier = Modifier.combinedClickable(
+                                            onClick = { onOpenFolder(folder.id) },
+                                            onLongClick = { openFolderMenu(folder) },
+                                        ),
+                                    )
+                                }
+                                items(state.files, key = { "f-" + it.id }) { file ->
+                                    ListItem(
+                                        headlineContent = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        supportingContent = {
+                                            Text(if (compact) formatBytes(file.sizeBytes) else "${formatBytes(file.sizeBytes)} · ${formatDateTime(file.createdAt)}")
+                                        },
+                                        leadingContent = {
+                                            FileThumbnail(file, client.thumbnailUrl(file.id), Modifier.size(if (compact) 32.dp else 44.dp), iconSize = if (compact) 22 else 28)
+                                        },
+                                        trailingContent = {
+                                            IconButton(onClick = { openFileMenu(file) }) { Icon(Icons.Filled.MoreVert, "Menu") }
+                                        },
+                                        modifier = Modifier.combinedClickable(
+                                            onClick = { onOpenFile(file) },
+                                            onLongClick = { openFileMenu(file) },
+                                        ),
+                                    )
+                                }
+                                if (state.loadingMore) item { LoadingBox(Modifier.fillMaxWidth().padding(16.dp)) }
+                            }
                         }
                     }
                 }

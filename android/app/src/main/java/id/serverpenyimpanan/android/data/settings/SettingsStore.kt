@@ -29,6 +29,18 @@ enum class UiStyle(val key: String, val title: String, val description: String) 
     }
 }
 
+/** Cara menampilkan isi folder di layar Berkas. */
+enum class FileLayout(val key: String, val title: String) {
+    DAFTAR("daftar", "Daftar"),
+    RINGKAS("ringkas", "Ringkas"),
+    GRID("grid", "Grid"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): FileLayout = entries.firstOrNull { it.key == key } ?: DAFTAR
+    }
+}
+
 /** Setelan non-rahasia (alamat server, backup otomatis). Token ada di TokenStore terenkripsi. */
 class SettingsStore(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -45,6 +57,23 @@ class SettingsStore(context: Context) {
     fun setUiStyle(style: UiStyle) {
         prefs.edit().putString(K_UI_STYLE, style.key).apply()
         uiStyleState.value = style
+    }
+
+    private val fileSortState = MutableStateFlow(prefs.getString(K_FILE_SORT, null))
+    /** Kunci urutan file (nama enum SortOption di layar Berkas); null = bawaan. */
+    val fileSort: StateFlow<String?> = fileSortState.asStateFlow()
+
+    fun setFileSort(key: String) {
+        prefs.edit().putString(K_FILE_SORT, key).apply()
+        fileSortState.value = key
+    }
+
+    private val fileLayoutState = MutableStateFlow(FileLayout.fromKey(prefs.getString(K_FILE_LAYOUT, null)))
+    val fileLayout: StateFlow<FileLayout> = fileLayoutState.asStateFlow()
+
+    fun setFileLayout(layout: FileLayout) {
+        prefs.edit().putString(K_FILE_LAYOUT, layout.key).apply()
+        fileLayoutState.value = layout
     }
 
     fun setServerUrl(url: String) {
@@ -87,6 +116,8 @@ class SettingsStore(context: Context) {
         private const val K_SERVER = "server_url"
         private const val K_DEVICE = "device_name"
         private const val K_UI_STYLE = "ui_style"
+        private const val K_FILE_SORT = "file_sort"
+        private const val K_FILE_LAYOUT = "file_layout"
         private const val K_B_ENABLED = "backup_enabled"
         private const val K_B_VIDEOS = "backup_videos"
         private const val K_B_WIFI = "backup_wifi_only"

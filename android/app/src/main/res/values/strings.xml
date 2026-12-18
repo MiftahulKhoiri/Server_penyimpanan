@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Penyimpanan</string>
+    <string name="app_name">Penyimpanan jaringan</string>
     <string name="channel_transfers">Upload &amp; unduhan</string>
     <string name="channel_transfers_desc">Progres upload dan unduhan file</string>
     <string name="channel_backup">Backup otomatis</string>
