@@ -232,6 +232,12 @@ interface ServerApi {
     @PUT("storage/setup/{role}/mount-point")
     suspend fun setMountPoint(@Path("role") role: String, @Body body: MountPointRequest): SetupActionOut
 
+    @POST("storage/setup/migrate")
+    suspend fun migrateStorage(@Body body: MigrateRequest): MigrateStartOut
+
+    @PUT("storage/setup/auto-migrate")
+    suspend fun setAutoMigrate(@Body body: AutoMigrateRequest): AutoMigrateResponse
+
     @GET("admin/users")
     suspend fun users(
         @Query("search") search: String? = null,

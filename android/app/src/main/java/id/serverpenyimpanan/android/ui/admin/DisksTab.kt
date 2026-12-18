@@ -1,5 +1,8 @@
 package id.serverpenyimpanan.android.ui.admin
 
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.RadioButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -72,6 +75,7 @@ internal fun DisksTab(vm: AdminViewModel) {
     var confirmMount by remember { mutableStateOf<PartitionOut?>(null) }
     var confirmUnmount by remember { mutableStateOf(false) }
     var editRole by remember { mutableStateOf<DiskRoleOut?>(null) }
+    var migrateMode by remember { mutableStateOf<Boolean?>(null) } // true = otomatis, false = sekarang
 
     when {
         error != null -> ErrorBox(error.message ?: "Gagal memuat disk", onRetry = { vm.loadDisks() })
@@ -84,7 +88,23 @@ internal fun DisksTab(vm: AdminViewModel) {
             onUnmount = { confirmUnmount = true },
             onEdit = { editRole = it },
             onReload = { vm.loadDisks() },
+            onMigrateNow = { migrateMode = false },
+            onMigrateAuto = { migrateMode = true },
+            onAutoOff = { vm.setAutoMigrate(null, false) },
         )
+    }
+    migrateMode?.let { auto ->
+        if (data != null) {
+            MigrateDialog(
+                partitions = data.partitions.filter { it.canMigrate },
+                auto = auto,
+                onConfirm = { p, wipe ->
+                    migrateMode = null
+                    if (auto) vm.setAutoMigrate(p, wipe) else vm.migrate(p, wipe)
+                },
+                onDismiss = { migrateMode = null },
+            )
+        }
     }
 
     val hdd = data?.roles?.firstOrNull { it.role == "hdd" }
@@ -133,6 +153,9 @@ private fun DisksContent(
     onUnmount: () -> Unit,
     onEdit: (DiskRoleOut) -> Unit,
     onReload: () -> Unit,
+    onMigrateNow: () -> Unit,
+    onMigrateAuto: () -> Unit,
+    onAutoOff: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         if (busy != null) {
@@ -144,6 +167,7 @@ private fun DisksContent(
         data.roles.forEach { role ->
             RoleCard(role, enabled = busy == null, onPick = onPick, onUnmount = onUnmount, onEdit = { onEdit(role) })
         }
+        MigrateCard(data, enabled = busy == null, onMigrateNow, onMigrateAuto, onAutoOff)
         data.job?.let { JobCard(it) }
         Text("Disk terdeteksi", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
         Text(
@@ -209,8 +233,8 @@ private fun RoleCard(role: DiskRoleOut, enabled: Boolean, onPick: () -> Unit, on
         )
         if (role.isSsd) {
             Text(
-                "SSD menyimpan database server, jadi memasang/mengganti SSD hanya lewat SSH. " +
-                    "Dari sini Anda bisa memindah lokasi mount-nya.",
+                "Penyimpanan utama berisi database server. Untuk ganti ke disk lain, pakai " +
+                    "\"Pindahkan penyimpanan utama\" di bawah.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.outline,
                 modifier = Modifier.padding(vertical = 4.dp),
@@ -234,6 +258,7 @@ private fun JobCard(job: SetupJobOut) = StatCard("Operasi terakhir") {
     val what = when (job.op) {
         "mount" -> "Pasang"
         "unmount" -> "Lepas"
+        "migrate" -> "Pindah penyimpanan"
         else -> "Pindah lokasi"
     }
     val status = when (job.status) {
@@ -314,6 +339,90 @@ private fun MountPointDialog(role: DiskRoleOut, onConfirm: (String) -> Unit, onD
         },
         confirmButton = {
             Button(onClick = { onConfirm(trimmed) }, enabled = valid && trimmed != role.mountPoint) { Text("Pindahkan") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } },
+    )
+}
+
+
+@Composable
+private fun MigrateCard(
+    data: StorageSetupOut,
+    enabled: Boolean,
+    onMigrateNow: () -> Unit,
+    onMigrateAuto: () -> Unit,
+    onAutoOff: () -> Unit,
+) = StatCard("Pindahkan penyimpanan utama") {
+    Text(
+        "Pindahkan semua file dan database dari penyimpanan sekarang (mis. eMMC) ke SSD/HDD berformat " +
+            "ext4. Data disalin lalu diperiksa; server berhenti selama penyalinan. Kalau gagal, semuanya " +
+            "kembali seperti semula.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.outline,
+        modifier = Modifier.padding(bottom = 8.dp),
+    )
+    val auto = data.autoMigrate
+    if (auto != null) {
+        Line("Mode otomatis", "Aktif: ${auto.label ?: auto.uuid.take(8)}" + if (auto.wipeOld) " · data lama dikosongkan" else "")
+    }
+    val candidates = data.partitions.count { it.canMigrate }
+    if (candidates == 0) {
+        Text(
+            "Belum ada disk yang bisa dipakai. Colokkan SSD/HDD berformat ext4, lalu Muat ulang.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = onMigrateNow, enabled = enabled && candidates > 0) { Text("Pindahkan sekarang") }
+        if (auto == null) {
+            OutlinedButton(onClick = onMigrateAuto, enabled = enabled && candidates > 0) { Text("Otomatis") }
+        } else {
+            OutlinedButton(onClick = onAutoOff, enabled = enabled) { Text("Matikan otomatis") }
+        }
+    }
+}
+
+@Composable
+private fun MigrateDialog(
+    partitions: List<PartitionOut>,
+    auto: Boolean,
+    onConfirm: (PartitionOut, Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var selected by remember { mutableStateOf(partitions.firstOrNull()) }
+    var wipe by remember { mutableStateOf(true) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (auto) "Pindahkan otomatis saat dicolok" else "Pindahkan penyimpanan sekarang?") },
+        text = {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                Text(
+                    if (auto) "Pilih disk tujuan. Setiap kali disk ini dicolok ke server, pemindahan berjalan sendiri (sekali)."
+                    else "Server berhenti selama data disalin (bisa beberapa menit sampai jam, tergantung ukuran data). Jangan cabut disk.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+                partitions.forEach { p ->
+                    ListItem(
+                        headlineContent = { Text(partitionTitle(p)) },
+                        supportingContent = { Text(partitionSubtitle(p)) },
+                        leadingContent = { RadioButton(selected = selected == p, onClick = null) },
+                        modifier = Modifier.clickable { selected = p },
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth().clickable { wipe = !wipe }.padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = wipe, onCheckedChange = { wipe = it })
+                    Text("Kosongkan data lama setelah berhasil dipindah", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = selected != null, onClick = { selected?.let { onConfirm(it, wipe) } }) {
+                Text(if (auto) "Aktifkan" else "Pindahkan")
+            }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } },
     )

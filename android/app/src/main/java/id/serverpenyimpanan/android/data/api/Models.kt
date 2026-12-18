@@ -387,6 +387,7 @@ data class PartitionOut(
     val reason: String? = null,
     val reasonText: String? = null,
     val role: String? = null,
+    val canMigrate: Boolean = false,
 )
 
 @Serializable
@@ -433,7 +434,23 @@ data class StorageSetupOut(
     val roles: List<DiskRoleOut> = emptyList(),
     val partitions: List<PartitionOut> = emptyList(),
     val job: SetupJobOut? = null,
+    val autoMigrate: AutoMigrateOut? = null,
 )
+
+@Serializable
+data class AutoMigrateOut(val uuid: String, val wipeOld: Boolean = false, val label: String? = null)
+
+@Serializable
+data class MigrateRequest(val uuid: String, val wipeOld: Boolean)
+
+@Serializable
+data class MigrateStartOut(val detail: String, val device: String, val mountPoint: String)
+
+@Serializable
+data class AutoMigrateRequest(val uuid: String?, val wipeOld: Boolean = false, val label: String? = null)
+
+@Serializable
+data class AutoMigrateResponse(val autoMigrate: AutoMigrateOut? = null)
 
 @Serializable
 data class MountRequest(val uuid: String)
