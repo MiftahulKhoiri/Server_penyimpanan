@@ -1,13 +1,20 @@
 package id.serverpenyimpanan.android.ui
 
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -22,7 +29,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation.NavBackStackEntry
@@ -34,6 +43,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import id.serverpenyimpanan.android.container
 import id.serverpenyimpanan.android.data.api.FileOut
+import id.serverpenyimpanan.android.data.settings.UiStyle
 import id.serverpenyimpanan.android.ui.account.AccountScreen
 import id.serverpenyimpanan.android.ui.account.ActivityScreen
 import id.serverpenyimpanan.android.ui.account.ChangePasswordScreen
@@ -48,6 +58,7 @@ import id.serverpenyimpanan.android.ui.media.PhotoViewerScreen
 import id.serverpenyimpanan.android.ui.media.VideoPlayerScreen
 import id.serverpenyimpanan.android.ui.media.mediaListViewModel
 import id.serverpenyimpanan.android.ui.transfers.TransfersScreen
+import id.serverpenyimpanan.android.ui.theme.LocalUiStyle
 import id.serverpenyimpanan.android.ui.trash.TrashScreen
 
 /** Gerbang utama: setelan server → login → aplikasi. */
@@ -81,6 +92,12 @@ private fun MainNav(onChangeServer: () -> Unit) {
     val context = LocalContext.current
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
+    val style = LocalUiStyle.current
+    // Gaya "Galeri dulu": Galeri jadi tab pertama dan layar pembuka.
+    val tabs = remember(style) {
+        if (style == UiStyle.GALERI) listOf(Tab.GALLERY, Tab.FILES, Tab.TRANSFERS, Tab.ACCOUNT) else Tab.entries.toList()
+    }
+    val startRoute = remember { tabs.first().route }
     val showBar = Tab.entries.any { it.route == route }
     // Daftar foto untuk penampil yang dibuka dari layar Berkas (bukan dari galeri).
     var looseList by remember { mutableStateOf<List<FileOut>>(emptyList()) }
@@ -102,8 +119,8 @@ private fun MainNav(onChangeServer: () -> Unit) {
     Scaffold(
         bottomBar = {
             if (showBar) {
-                NavigationBar {
-                    Tab.entries.forEach { tab ->
+                val items: @Composable RowScope.() -> Unit = {
+                    tabs.forEach { tab ->
                         NavigationBarItem(
                             selected = route == tab.route,
                             onClick = { nav.switchTab(tab.route) },
@@ -112,11 +129,32 @@ private fun MainNav(onChangeServer: () -> Unit) {
                         )
                     }
                 }
+                if (style == UiStyle.GELAP) {
+                    // Gaya "Gelap modern": menu bawah melayang dengan sudut membulat.
+                    Surface(
+                        modifier = Modifier
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shadowElevation = 8.dp,
+                    ) {
+                        NavigationBar(
+                            containerColor = Color.Transparent,
+                            tonalElevation = 0.dp,
+                            windowInsets = WindowInsets(0, 0, 0, 0),
+                            content = items,
+                        )
+                    }
+                } else {
+                    NavigationBar(content = items)
+                }
             }
         },
     ) { padding ->
         // Layar anak punya Scaffold sendiri; hanya padding bawah (bottom bar) yang diteruskan.
-        NavHost(nav, startDestination = Tab.FILES.route, modifier = Modifier.padding(bottom = padding.calculateBottomPadding())) {
+        NavHost(nav, startDestination = startRoute, modifier = Modifier.padding(bottom = padding.calculateBottomPadding())) {
             composable(Tab.FILES.route) {
                 FilesScreen(null, onOpenFolder = { nav.navigate("folder/$it") }, onOpenFile = openFile, onBack = null)
             }

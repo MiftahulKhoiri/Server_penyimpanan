@@ -16,6 +16,19 @@ data class BackupSettings(
     val folderName: String = "Backup HP",
 )
 
+/** Gaya tampilan aplikasi, dipilih di Pengaturan > Tampilan. */
+enum class UiStyle(val key: String, val title: String, val description: String) {
+    SISTEM("sistem", "Ikuti sistem", "Warna mengikuti wallpaper HP (Material You), terang/gelap mengikuti HP"),
+    BERSIH("bersih", "Bersih & terang", "Putih dengan aksen biru, sudut membulat"),
+    GELAP("gelap", "Gelap modern", "Selalu gelap dengan aksen hijau toska dan menu bawah melayang"),
+    GALERI("galeri", "Galeri dulu", "Krem hangat dengan aksen oranye, aplikasi dibuka langsung ke Galeri"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): UiStyle = entries.firstOrNull { it.key == key } ?: SISTEM
+    }
+}
+
 /** Setelan non-rahasia (alamat server, backup otomatis). Token ada di TokenStore terenkripsi. */
 class SettingsStore(context: Context) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -25,6 +38,14 @@ class SettingsStore(context: Context) {
 
     private val backupState = MutableStateFlow(loadBackup())
     val backup: StateFlow<BackupSettings> = backupState.asStateFlow()
+
+    private val uiStyleState = MutableStateFlow(UiStyle.fromKey(prefs.getString(K_UI_STYLE, null)))
+    val uiStyle: StateFlow<UiStyle> = uiStyleState.asStateFlow()
+
+    fun setUiStyle(style: UiStyle) {
+        prefs.edit().putString(K_UI_STYLE, style.key).apply()
+        uiStyleState.value = style
+    }
 
     fun setServerUrl(url: String) {
         prefs.edit().putString(K_SERVER, url).apply()
@@ -65,6 +86,7 @@ class SettingsStore(context: Context) {
     companion object {
         private const val K_SERVER = "server_url"
         private const val K_DEVICE = "device_name"
+        private const val K_UI_STYLE = "ui_style"
         private const val K_B_ENABLED = "backup_enabled"
         private const val K_B_VIDEOS = "backup_videos"
         private const val K_B_WIFI = "backup_wifi_only"

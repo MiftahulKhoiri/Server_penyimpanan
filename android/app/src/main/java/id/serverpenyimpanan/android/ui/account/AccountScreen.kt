@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -51,6 +52,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -72,6 +74,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -89,6 +92,7 @@ import id.serverpenyimpanan.android.data.api.StorageStatusOut
 import id.serverpenyimpanan.android.data.api.UserOut
 import id.serverpenyimpanan.android.data.api.apiCall
 import id.serverpenyimpanan.android.data.settings.BackupSettings
+import id.serverpenyimpanan.android.data.settings.UiStyle
 import id.serverpenyimpanan.android.ui.common.ConfirmDialog
 import id.serverpenyimpanan.android.ui.common.EmptyBox
 import id.serverpenyimpanan.android.ui.common.ErrorBox
@@ -154,6 +158,7 @@ fun AccountScreen(
     val container = context.container
     val serverUrl by container.settings.serverUrl.collectAsState()
     val backup by container.settings.backup.collectAsState()
+    val uiStyle by container.settings.uiStyle.collectAsState()
     var confirmLogoutAll by remember { mutableStateOf(false) }
 
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
@@ -214,6 +219,25 @@ fun AccountScreen(
                     container.transfers.runBackupNow()
                     context.toast("Backup dijalankan")
                 }
+            }
+
+            SectionTitle("Tampilan")
+            UiStyle.entries.forEach { style ->
+                ListItem(
+                    headlineContent = { Text(style.title) },
+                    supportingContent = { Text(style.description) },
+                    leadingContent = { RadioButton(selected = uiStyle == style, onClick = null) },
+                    modifier = Modifier.selectable(
+                        selected = uiStyle == style,
+                        role = Role.RadioButton,
+                        onClick = {
+                            container.settings.setUiStyle(style)
+                            if (style == UiStyle.GALERI && uiStyle != UiStyle.GALERI) {
+                                context.toast("Galeri jadi layar pembuka mulai aplikasi dibuka berikutnya")
+                            }
+                        },
+                    ),
+                )
             }
 
             SectionTitle("Keamanan")
