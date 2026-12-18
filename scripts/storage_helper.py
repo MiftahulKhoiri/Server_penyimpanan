@@ -62,6 +62,11 @@ EXTERNAL_ROOT = "/media/penyimpanan"
 EXTERNAL_STATE_DIR = "/run/penyimpanan-external"
 EXTERNAL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 KNAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+# Pindah penyimpanan utama ke disk baru: lokasi mount yang dicoba berurutan.
+MIGRATE_TARGETS = ("/mnt/ssd", "/mnt/penyimpanan", "/mnt/data")
+MIGRATE_UNIT = "server-penyimpanan-migrate"
+AUTO_MIGRATE_FILE = "auto_migrate.json"
+MIGRATE_MARGIN_BYTES = 256 * 1024 * 1024
 
 DEFAULTS = {
     "PRIMARY_MOUNT_POINT": "/mnt/ssd",
@@ -418,6 +423,31 @@ class System:
     def sleep(self, seconds: float) -> None:
         time.sleep(seconds)
 
+    def copy_tree(self, source: Path, target: Path) -> None:
+        """Salin isi folder apa adanya (pemilik, izin, waktu) dengan cp -a."""
+        target.mkdir(parents=True, exist_ok=True)
+        result = self.run(["cp", "-a", "--", f"{source}/.", f"{target}/"], timeout=24 * 3600)
+        if result.returncode != 0:
+            raise HelperError("copy_failed", f"Gagal menyalin data: {(result.stderr or result.stdout).strip()[:300]}")
+
+    def remove_tree(self, path: Path) -> None:
+        shutil.rmtree(path, ignore_errors=True)
+
+    def spawn(self, args: list[str], env: dict[str, str]) -> None:
+        """Jalankan helper di unit systemd sementara (lepas dari batas waktu helper socket)."""
+        command = ["systemd-run", "--unit", MIGRATE_UNIT, "--collect", "--no-block", "--quiet",
+                   "-p", "MemoryMax=256M"]
+        for key, value in env.items():
+            if key.startswith("SP_"):
+                command += ["--setenv", f"{key}={value}"]
+        command += [sys.executable or "/usr/bin/python3", "-I", str(Path(__file__).resolve()), *args]
+        result = self.run(command, timeout=30)
+        if result.returncode != 0:
+            message = (result.stderr or result.stdout).strip()
+            if "already" in message.lower() or "exists" in message.lower():
+                raise HelperError("busy", "Pemindahan penyimpanan sedang berjalan")
+            raise HelperError("spawn_failed", f"Gagal memulai pemindahan: {message[:300]}")
+
 
 # ---------------------------------------------------------------- job
 class JobLog:
@@ -499,6 +529,7 @@ class StorageHelper:
         self.state_dir = Path(env.get("SP_STATE_DIR", "/var/lib/server-penyimpanan-storage"))
         self.allow_loop = env.get("SP_ALLOW_LOOP") == "1"
         self.health_wait = int(env.get("SP_HEALTH_WAIT", str(HEALTH_WAIT_SECONDS)))
+        self.env = env
         self._lock_fd: int | None = None
 
     # ---------- baca keadaan ----------
@@ -552,7 +583,10 @@ class StorageHelper:
                 "total_bytes": usage[0] if usage else None,
                 "free_bytes": usage[1] if usage else None,
             })
-        return {"version": PROTOCOL_VERSION, "roles": roles, "partitions": partitions, "job": self.read_job()}
+        return {
+            "version": PROTOCOL_VERSION, "roles": roles, "partitions": partitions, "job": self.read_job(),
+            "auto_migrate": self.read_auto_migrate(),
+        }
 
     # ---------- utilitas operasi ----------
     def lock(self) -> None:
@@ -879,6 +913,192 @@ class StorageHelper:
         except OSError:
             pass
 
+    # ---------- pindah penyimpanan utama ----------
+    def read_auto_migrate(self) -> dict | None:
+        data = read_json(self.state_dir / AUTO_MIGRATE_FILE)
+        if not isinstance(data, dict) or not isinstance(data.get("uuid"), str):
+            return None
+        return {"uuid": data["uuid"], "wipe_old": bool(data.get("wipe_old")), "label": data.get("label")}
+
+    def op_set_auto_migrate(self, uuid: Any, wipe_old: Any, label: Any = None) -> tuple[dict, None]:
+        """Simpan disk tujuan: saat disk dengan UUID ini dicolok, pemindahan berjalan sendiri.
+        uuid null = matikan mode otomatis."""
+        self.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        path = self.state_dir / AUTO_MIGRATE_FILE
+        if uuid is None:
+            path.unlink(missing_ok=True)
+            return {"auto_migrate": None}, None
+        uuid = validate_uuid(uuid)
+        name = label if isinstance(label, str) and len(label) <= 64 else None
+        write_text_atomic(path, json.dumps({"uuid": uuid, "wipe_old": bool(wipe_old), "label": name}) + "\n")
+        return {"auto_migrate": self.read_auto_migrate()}, None
+
+    def _migrate_plan(self, uuid: str) -> tuple[dict[str, str], str, dict[str, Any], str]:
+        """Periksa disk tujuan; kembalikan (config, fstab, partisi, lokasi mount baru)."""
+        config = self.read_config()
+        fstab_text = self.read_fstab()
+        mounts = self.role_mounts(config)
+        old_mp = mounts["ssd"]
+        part = self.find_partition(config, fstab_text, uuid)
+        mountpoint = part["mountpoint"]
+        if mountpoint == old_mp:
+            raise HelperError("no_change", "Disk ini sudah menjadi penyimpanan utama")
+        if mountpoint == mounts["hdd"] or parse_managed(fstab_text).get("hdd", {}).get("uuid") == uuid:
+            raise HelperError("used_by_other_role", "Disk ini sedang dipakai sebagai HDD backup")
+        external = bool(mountpoint) and str(mountpoint).startswith(EXTERNAL_ROOT + "/")
+        if part["reason"] and not (part["reason"] == "mounted_elsewhere" and external):
+            raise HelperError(part["reason"], part["reason_text"] or "Partisi tidak bisa dipakai")
+        active = self.sys.mounts()
+        for candidate in MIGRATE_TARGETS:
+            if candidate in (old_mp, mounts["hdd"]) or candidate in active:
+                continue
+            target = self.sys.path(candidate)
+            if target.exists() and (not target.is_dir() or any(target.iterdir())):
+                continue
+            return config, fstab_text, part, candidate
+        raise HelperError("mount_point_busy", "Tidak ada lokasi mount kosong untuk disk baru (/mnt/ssd, /mnt/data)")
+
+    def op_migrate_primary(self, uuid: Any, wipe_old: Any) -> tuple[dict, None]:
+        """Periksa lalu jalankan pemindahan di unit systemd terpisah (bisa berjam-jam)."""
+        uuid = validate_uuid(uuid)
+        self.lock()
+        _, _, part, new_mp = self._migrate_plan(uuid)
+        self.release()  # proses pemindahan mengambil kuncinya sendiri
+        self.sys.spawn(["--migrate", uuid] + (["--wipe-old"] if wipe_old else []), self.env)
+        return {"started": True, "device": part["path"], "mount_point": new_mp}, None
+
+    def auto_migrate(self, uuid: str) -> bool:
+        """Dipanggil external_mount.sh saat disk dicolok: True bila disk ini tujuan mode otomatis."""
+        auto = self.read_auto_migrate()
+        if not auto or auto["uuid"] != uuid:
+            return False
+        (self.state_dir / AUTO_MIGRATE_FILE).unlink(missing_ok=True)  # sekali jalan
+        log(f"mode otomatis: disk {uuid} dicolok, memulai pemindahan penyimpanan")
+        self.sys.spawn(["--migrate", uuid] + (["--wipe-old"] if auto["wipe_old"] else []), self.env)
+        return True
+
+    @staticmethod
+    def _file_map(root: Path) -> dict[str, int]:
+        files: dict[str, int] = {}
+        if not root.exists():
+            return files
+        for dirpath, _, filenames in os.walk(root):
+            for name in filenames:
+                path = Path(dirpath) / name
+                if path.is_symlink():
+                    continue
+                files[str(path.relative_to(root))] = path.stat().st_size
+        return files
+
+    def run_migration(self, uuid: str, wipe_old: bool) -> bool:
+        """Salin semua file & database ke disk baru, verifikasi, pindahkan konfigurasi, jalankan ulang
+        server. Gagal di langkah mana pun = semua dikembalikan seperti semula (data lama tidak disentuh)."""
+        self.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        job = JobLog(self.state_dir, "migrate", "ssd", {"uuid": uuid, "wipe_old": wipe_old})
+        try:
+            self.lock()
+            config, fstab_text, part, new_mp = self._migrate_plan(uuid)
+        except HelperError as exc:
+            job.finish(False, exc.message, exc.code)
+            return False
+        old_mp = config["PRIMARY_MOUNT_POINT"]
+        new_config = dict(config)
+        new_config["PRIMARY_MOUNT_POINT"] = new_mp
+        for key, _ in ROLES["ssd"].path_keys:
+            new_config[key] = reroot(config[key], old_mp, new_mp)
+        old_storage = self.sys.path(config["PRIMARY_STORAGE_PATH"])
+        old_db_dir = self.sys.path(str(PurePosixPath(config["DATABASE_PATH"]).parent))
+        new_storage = self.sys.path(new_config["PRIMARY_STORAGE_PATH"])
+        new_db_dir = self.sys.path(str(PurePosixPath(new_config["DATABASE_PATH"]).parent))
+        job.data["detail"].update({"from": old_mp, "to": new_mp, "device": part["path"]})
+        job.save()
+        backup = self.backup_files(job.data["id"])
+        done: list[str] = []
+        try:
+            if part["mountpoint"]:
+                job.step(f"Melepas {part['path']} dari {part['mountpoint']}")
+                self.sys.run(["sync"], timeout=300)
+                self.umount(part["mountpoint"])
+                self._remove_empty_dir(part["mountpoint"])
+            job.step(f"Memasang {part['path']} ({part['fstype']}) di {new_mp}")
+            self.mount(uuid, part["fstype"], new_mp)
+            done.append("mounted")
+            for path in (new_storage, new_db_dir):
+                if path.exists() and any(path.iterdir()):
+                    raise HelperError("target_not_empty", f"{path} di disk baru sudah berisi data; kosongkan dulu")
+            job.step("Menghentikan server sementara")
+            self.systemctl("stop", self.service)
+            done.append("stopped")
+            source_files = {**self._file_map(old_storage), **{f"db/{k}": v for k, v in self._file_map(old_db_dir).items()}}
+            needed = sum(source_files.values())
+            usage = self.sys.disk_usage(self.sys.path(new_mp))
+            if usage is not None and usage[1] < needed + MIGRATE_MARGIN_BYTES:
+                raise HelperError("insufficient_storage", "Ruang kosong disk baru tidak cukup untuk semua data")
+            job.step(f"Menyalin {len(source_files)} file ({needed // (1024 * 1024)} MB)")
+            done.append("copying")
+            self.sys.copy_tree(old_storage, new_storage)
+            self.sys.copy_tree(old_db_dir, new_db_dir)
+            job.step("Memeriksa hasil salinan")
+            copied = {**self._file_map(new_storage), **{f"db/{k}": v for k, v in self._file_map(new_db_dir).items()}}
+            missing = [k for k, v in source_files.items() if copied.get(k) != v]
+            if missing:
+                raise HelperError("verify_failed", f"{len(missing)} file tidak sama setelah disalin (mis. {missing[0]})")
+            job.step("Memperbarui /etc/fstab")
+            self.write_fstab(rewrite_fstab(
+                fstab_text, "ssd", (uuid, new_mp, part["fstype"]),
+                free_mount_points={new_mp}, free_specs={f"UUID={uuid}", part["path"]},
+            ))
+            job.step("Memperbarui konfigurasi server")
+            updates = {key: new_config[key] for key in ("PRIMARY_MOUNT_POINT", "PRIMARY_STORAGE_PATH", "DATABASE_PATH")}
+            write_text_atomic(self.config_file, set_env_keys(self.config_file.read_text(encoding="utf-8"), updates))
+            if self.unit_file.exists():
+                write_text_atomic(self.unit_file, rewrite_unit(
+                    self.unit_file.read_text(encoding="utf-8"), new_mp, new_config["BACKUP_MOUNT_POINT"],
+                ))
+            self.systemctl("daemon-reload")
+            self.prepare_dirs("ssd", new_config)
+            job.step("Menjalankan server dari disk baru")
+            started = self.systemctl("start", self.service)
+            if started.returncode != 0:
+                raise HelperError("service_start_failed", f"Server gagal dijalankan: {started.stderr.strip()}")
+            if not self.wait_healthy(new_config):
+                raise HelperError("service_unhealthy", "Server tidak merespons dari disk baru")
+        except Exception as exc:  # noqa: BLE001 - kembalikan seperti semula
+            code = exc.code if isinstance(exc, HelperError) else "internal_error"
+            log(f"pemindahan gagal ({code}): {exc}; memulihkan")
+            job.step(f"Gagal: {exc}. Memulihkan pengaturan lama")
+            for name, action in (
+                ("fstab", lambda: self.restore_file(backup, self.fstab)),
+                ("konfigurasi", lambda: self.restore_file(backup, self.config_file)),
+                ("unit", lambda: self.restore_file(backup, self.unit_file)),
+                ("daemon-reload", lambda: self.systemctl("daemon-reload")),
+            ):
+                try:
+                    action()
+                except Exception as err:  # noqa: BLE001
+                    job.step(f"Pemulihan '{name}' gagal: {err}")
+            if "stopped" in done:
+                self.systemctl("stop", self.service)
+            if "copying" in done:
+                self.sys.remove_tree(new_storage)
+                self.sys.remove_tree(new_db_dir)
+            if "mounted" in done:
+                self.sys.run(["umount", new_mp])
+                self._remove_empty_dir(new_mp)
+            if "stopped" in done:
+                self.systemctl("start", self.service)
+                self.wait_healthy(config)
+            job.finish(False, f"{getattr(exc, 'message', exc)} (data lama tetap utuh di {old_mp})", code)
+            return False
+        if wipe_old:
+            job.step(f"Mengosongkan data lama di {old_mp}")
+            for path in (old_storage, old_db_dir):
+                if PurePosixPath(str(path)) != PurePosixPath(str(self.sys.path(old_mp))):
+                    self.sys.remove_tree(path)
+        job.finish(True, f"Penyimpanan utama sekarang di {part['path']} ({new_mp})"
+                   + ("; data lama sudah dikosongkan" if wipe_old else "; data lama masih ada sebagai cadangan"))
+        return True
+
     # ---------- disk eksternal ----------
     def op_eject_external(self, name: Any) -> tuple[dict, None]:
         """Lepas dengan aman: sync, lalu hentikan layanan mount disk itu (yang melepas mount-nya)."""
@@ -926,6 +1146,10 @@ class StorageHelper:
             return self.op_unmount(request.get("role"))  # type: ignore[arg-type]
         if op == "eject_external":
             return self.op_eject_external(request.get("name"))
+        if op == "migrate_primary":
+            return self.op_migrate_primary(request.get("uuid"), request.get("wipe_old"))
+        if op == "set_auto_migrate":
+            return self.op_set_auto_migrate(request.get("uuid"), request.get("wipe_old"), request.get("label"))
         if op == "set_mount_point":
             return self.op_set_mount_point(request.get("role"), request.get("mount_point"))  # type: ignore[arg-type]
         raise HelperError("unknown_op", f"Operasi tidak dikenal: {op!r}")
@@ -987,6 +1211,14 @@ def main(argv: list[str]) -> int:
     if "--status" in argv:
         print(json.dumps(helper.status(), indent=2, ensure_ascii=False))
         return 0
+    if len(argv) >= 2 and argv[0] == "--migrate":
+        return 0 if helper.run_migration(validate_uuid(argv[1]), "--wipe-old" in argv) else 1
+    if len(argv) >= 2 and argv[0] == "--auto-migrate":
+        try:
+            return 0 if helper.auto_migrate(validate_uuid(argv[1])) else 3
+        except HelperError as exc:
+            log(f"mode otomatis gagal: {exc.message}")
+            return 1
     raw = sys.stdin.buffer.read(MAX_REQUEST_BYTES + 1)
     response, continuation = respond(helper, raw)
     sys.stdout.write(json.dumps(response, ensure_ascii=False) + "\n")

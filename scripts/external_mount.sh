@@ -41,6 +41,11 @@ do_mount() {
     fstype="$(blkid -o value -s TYPE "$dev" 2>/dev/null || true)"
     uuid="$(blkid -o value -s UUID "$dev" 2>/dev/null || true)"
     label="$(blkid -o value -s LABEL "$dev" 2>/dev/null || true)"
+    # Disk tujuan "Pindahkan penyimpanan" mode otomatis: jangan di-mount sebagai disk eksternal,
+    # serahkan ke helper (berjalan di unit terpisah).
+    if [ -n "$uuid" ] && python3 -I "$(dirname "$(readlink -f "$0")")/storage_helper.py" --auto-migrate "$uuid"; then
+        log "$dev ($uuid) adalah tujuan pindah penyimpanan otomatis; pemindahan dimulai"; exit 0
+    fi
     if [ -n "$uuid" ] && grep -Eq "^[[:space:]]*UUID=\"?${uuid}\"?[[:space:]]" /etc/fstab; then
         log "$dev ($uuid) tercatat di /etc/fstab, dilewati"; exit 0
     fi

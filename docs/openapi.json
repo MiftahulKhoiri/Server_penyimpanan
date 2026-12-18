@@ -253,6 +253,90 @@
         "title": "AdminUserUpdate",
         "type": "object"
       },
+      "AutoMigrateOut": {
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "uuid": {
+            "title": "Uuid",
+            "type": "string"
+          },
+          "wipe_old": {
+            "title": "Wipe Old",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "uuid",
+          "wipe_old"
+        ],
+        "title": "AutoMigrateOut",
+        "type": "object"
+      },
+      "AutoMigrateRequest": {
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "uuid": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9A-Fa-f][0-9A-Fa-f-]{3,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null = matikan mode otomatis",
+            "title": "Uuid"
+          },
+          "wipe_old": {
+            "default": false,
+            "title": "Wipe Old",
+            "type": "boolean"
+          }
+        },
+        "title": "AutoMigrateRequest",
+        "type": "object"
+      },
+      "AutoMigrateResponse": {
+        "properties": {
+          "auto_migrate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutoMigrateOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "auto_migrate"
+        ],
+        "title": "AutoMigrateResponse",
+        "type": "object"
+      },
       "BackupJobList": {
         "properties": {
           "items": {
@@ -1588,6 +1672,50 @@
         "title": "MessageResponse",
         "type": "object"
       },
+      "MigrateRequest": {
+        "properties": {
+          "uuid": {
+            "description": "UUID partisi tujuan (`can_migrate=true`)",
+            "pattern": "^[0-9A-Fa-f][0-9A-Fa-f-]{3,63}$",
+            "title": "Uuid",
+            "type": "string"
+          },
+          "wipe_old": {
+            "default": false,
+            "description": "true = kosongkan data lama di penyimpanan sebelumnya setelah berhasil",
+            "title": "Wipe Old",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "uuid"
+        ],
+        "title": "MigrateRequest",
+        "type": "object"
+      },
+      "MigrateStartOut": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "device": {
+            "title": "Device",
+            "type": "string"
+          },
+          "mount_point": {
+            "title": "Mount Point",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail",
+          "device",
+          "mount_point"
+        ],
+        "title": "MigrateStartOut",
+        "type": "object"
+      },
       "MountPointRequest": {
         "properties": {
           "mount_point": {
@@ -1644,6 +1772,12 @@
       "PartitionOut": {
         "description": "Partisi (atau disk tanpa partisi) yang terdeteksi di server.",
         "properties": {
+          "can_migrate": {
+            "default": false,
+            "description": "Bisa jadi tujuan 'Pindahkan penyimpanan' (ext4/xfs/btrfs/f2fs)",
+            "title": "Can Migrate",
+            "type": "boolean"
+          },
           "disk": {
             "description": "Nama disk induk, mis. sda",
             "title": "Disk",
@@ -2276,7 +2410,8 @@
             "enum": [
               "mount",
               "unmount",
-              "set_mount_point"
+              "set_mount_point",
+              "migrate"
             ],
             "title": "Op",
             "type": "string"
@@ -2394,6 +2529,17 @@
       },
       "StorageSetupOut": {
         "properties": {
+          "auto_migrate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AutoMigrateOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Mode otomatis aktif: pemindahan berjalan sendiri saat disk ini dicolok"
+          },
           "helper_available": {
             "description": "false = helper belum terpasang; jalankan sudo ./scripts/update.sh",
             "title": "Helper Available",
@@ -8124,6 +8270,74 @@
         ]
       }
     },
+    "/api/v1/storage/setup/auto-migrate": {
+      "put": {
+        "description": "Mode otomatis: saat disk dengan `uuid` ini dicolok ke USB, pemindahan berjalan sendiri (sekali).\n`uuid=null` mematikannya.",
+        "operationId": "storage_auto_migrate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutoMigrateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutoMigrateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Tidak terautentikasi"
+          },
+          "403": {
+            "description": "Bukan admin"
+          },
+          "404": {
+            "description": "Partisi tidak ditemukan"
+          },
+          "409": {
+            "description": "Bentrok: disk/lokasi sedang dipakai, backup berjalan, atau operasi lain berjalan"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Body request terlalu besar"
+          },
+          "422": {
+            "description": "Input/disk tidak bisa dipakai (mis. disk sistem, filesystem bukan ext4)"
+          },
+          "502": {
+            "description": "Perintah sistem gagal (mount, fstab)"
+          },
+          "503": {
+            "description": "Helper belum terpasang"
+          }
+        },
+        "security": [
+          {
+            "BearerToken": []
+          }
+        ],
+        "summary": "Storage Auto Migrate",
+        "tags": [
+          "storage"
+        ]
+      }
+    },
     "/api/v1/storage/setup/job": {
       "get": {
         "description": "Status operasi disk terakhir (dipakai untuk memantau pindah lokasi mount).",
@@ -8175,6 +8389,74 @@
           }
         ],
         "summary": "Storage Setup Job",
+        "tags": [
+          "storage"
+        ]
+      }
+    },
+    "/api/v1/storage/setup/migrate": {
+      "post": {
+        "description": "Pindahkan penyimpanan utama (semua file + database) ke disk lain, mis. dari eMMC ke SSD/HDD.\n\nBerjalan di latar: disk dipasang, server dihentikan, data disalin dan diverifikasi (ukuran tiap\nfile sama), konfigurasi dipindah, lalu server dijalankan dari disk baru. Gagal di langkah mana pun\n= pengaturan lama dipulihkan dan data lama tidak disentuh. `wipe_old=true` mengosongkan data lama\nhanya setelah server berhasil jalan dari disk baru. Pantau GET /storage/setup/job.",
+        "operationId": "storage_migrate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MigrateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MigrateStartOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Tidak terautentikasi"
+          },
+          "403": {
+            "description": "Bukan admin"
+          },
+          "404": {
+            "description": "Partisi tidak ditemukan"
+          },
+          "409": {
+            "description": "Bentrok: disk/lokasi sedang dipakai, backup berjalan, atau operasi lain berjalan"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Body request terlalu besar"
+          },
+          "422": {
+            "description": "Input/disk tidak bisa dipakai (mis. disk sistem, filesystem bukan ext4)"
+          },
+          "502": {
+            "description": "Perintah sistem gagal (mount, fstab)"
+          },
+          "503": {
+            "description": "Helper belum terpasang"
+          }
+        },
+        "security": [
+          {
+            "BearerToken": []
+          }
+        ],
+        "summary": "Storage Migrate",
         "tags": [
           "storage"
         ]

@@ -19,6 +19,11 @@ from app.core.dependencies import AdminUser, DbSession, SettingsDep
 from app.core.errors import AppError, conflict, service_unavailable
 from app.models import User
 from app.schemas.storage_setup import (
+    AutoMigrateOut,
+    AutoMigrateRequest,
+    AutoMigrateResponse,
+    MigrateRequest,
+    MigrateStartOut,
     MountPointRequest,
     MountRequest,
     PartitionOut,
@@ -101,9 +106,17 @@ async def storage_setup_status(admin: AdminUser, settings: SettingsDep) -> Stora
         helper_available=True,
         restart_pending=storage_setup.restart_pending(settings, result.get("roles", [])),
         roles=roles,
-        partitions=[PartitionOut(**p) for p in result.get("partitions", [])],
+        partitions=[PartitionOut(**p, can_migrate=_can_migrate(p)) for p in result.get("partitions", [])],
         job=SetupJobOut(**job) if job else None,
+        auto_migrate=AutoMigrateOut(**result["auto_migrate"]) if result.get("auto_migrate") else None,
     )
+
+
+def _can_migrate(p: dict) -> bool:
+    if p.get("role") is not None or p.get("system"):
+        return False
+    external = (p.get("mountpoint") or "").startswith("/media/penyimpanan/")
+    return bool(p.get("usable")) or (p.get("reason") == "mounted_elsewhere" and external)
 
 
 @router.get("/job", response_model=SetupJobResponse, responses={503: {"description": "Helper belum terpasang"}})
@@ -168,3 +181,40 @@ async def storage_set_mount_point(
         restarting=True,
         job=job,
     )
+
+
+@router.post("/migrate", response_model=MigrateStartOut, status_code=202, responses=_ACTION_RESPONSES)
+async def storage_migrate(
+    body: MigrateRequest, request: Request, admin: AdminUser, db: DbSession, settings: SettingsDep
+) -> MigrateStartOut:
+    """Pindahkan penyimpanan utama (semua file + database) ke disk lain, mis. dari eMMC ke SSD/HDD.
+
+    Berjalan di latar: disk dipasang, server dihentikan, data disalin dan diverifikasi (ukuran tiap
+    file sama), konfigurasi dipindah, lalu server dijalankan dari disk baru. Gagal di langkah mana pun
+    = pengaturan lama dipulihkan dan data lama tidak disentuh. `wipe_old=true` mengosongkan data lama
+    hanya setelah server berhasil jalan dari disk baru. Pantau GET /storage/setup/job.
+    """
+    _ensure_no_backup(request)
+    await run_in_threadpool(
+        _log, db, request, admin, "storage.migrate", "ssd", {"uuid": body.uuid, "wipe_old": body.wipe_old}
+    )
+    result = await _call(settings, "migrate_primary", uuid=body.uuid, wipe_old=body.wipe_old)
+    return MigrateStartOut(
+        detail="Pemindahan dimulai; server akan berhenti selama data disalin",
+        device=str(result.get("device")),
+        mount_point=str(result.get("mount_point")),
+    )
+
+
+@router.put("/auto-migrate", response_model=AutoMigrateResponse, responses=_ACTION_RESPONSES)
+async def storage_auto_migrate(
+    body: AutoMigrateRequest, request: Request, admin: AdminUser, db: DbSession, settings: SettingsDep
+) -> AutoMigrateResponse:
+    """Mode otomatis: saat disk dengan `uuid` ini dicolok ke USB, pemindahan berjalan sendiri (sekali).
+    `uuid=null` mematikannya."""
+    result = await _call(settings, "set_auto_migrate", uuid=body.uuid, wipe_old=body.wipe_old, label=body.label)
+    await run_in_threadpool(
+        _log, db, request, admin, "storage.auto_migrate", "ssd", {"uuid": body.uuid, "wipe_old": body.wipe_old}
+    )
+    auto = result.get("auto_migrate")
+    return AutoMigrateResponse(auto_migrate=AutoMigrateOut(**auto) if auto else None)

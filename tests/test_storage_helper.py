@@ -591,3 +591,106 @@ def test_closing_only_stdin_stdout_keeps_server_waiting():
         proc.kill()
         proc.wait()
         server_end.close()
+
+
+# ---------------------------------------------------------------- pindah penyimpanan utama
+class MigrateSystem(FakeSystem):
+    """SSD lama di /mnt/ssd berisi data; HDD sdb1 (kosong) jadi tujuan."""
+
+    def __init__(self, root: Path) -> None:
+        super().__init__(root)
+        self.spawned: list[list[str]] = []
+        storage = self.path("/mnt/ssd/storage/files/1")
+        storage.mkdir(parents=True)
+        (storage / "foto.jpg").write_bytes(b"x" * 1000)
+        db = self.path("/mnt/ssd/database")
+        db.mkdir(parents=True)
+        (db / "server.db").write_bytes(b"sqlite")
+        self.free = 10**12
+        self.corrupt = False
+
+    def disk_usage(self, path: Path):  # type: ignore[no-untyped-def]
+        return (10**12, self.free)
+
+    def copy_tree(self, source: Path, target: Path) -> None:
+        import shutil as _sh
+
+        _sh.copytree(source, target, dirs_exist_ok=True)
+        if self.corrupt:
+            for p in target.rglob("*.jpg"):
+                p.write_bytes(b"rusak")
+
+    def spawn(self, args, env):  # type: ignore[no-untyped-def]
+        self.spawned.append(list(args))
+
+
+@pytest.fixture
+def msystem(tmp_path: Path) -> MigrateSystem:
+    return MigrateSystem(tmp_path / "root")
+
+
+def test_migrate_primary_copies_verifies_and_switches(msystem, env):
+    helper = make(msystem, env)
+    result, cont = helper.op_migrate_primary(HDD_UUID, True)
+    assert cont is None and result["mount_point"] == "/mnt/penyimpanan"
+    assert msystem.spawned == [["--migrate", HDD_UUID, "--wipe-old"]]
+    helper = make(msystem, env)
+    assert helper.run_migration(HDD_UUID, True) is True
+    job = helper.read_job()
+    assert job["status"] == "succeeded", job
+    cfg = config(env)
+    assert cfg["PRIMARY_MOUNT_POINT"] == "/mnt/penyimpanan"
+    assert cfg["DATABASE_PATH"] == "/mnt/penyimpanan/database/server.db"
+    assert msystem.path("/mnt/penyimpanan/storage/files/1/foto.jpg").read_bytes() == b"x" * 1000
+    assert msystem.path("/mnt/penyimpanan/database/server.db").read_bytes() == b"sqlite"
+    assert not msystem.path("/mnt/ssd/storage").exists()  # data lama dikosongkan
+    assert helper_mod.parse_managed(fstab(env))["ssd"]["uuid"] == HDD_UUID
+    assert "ReadWritePaths=-/mnt/penyimpanan -/mnt/hdd" in Path(env["SP_UNIT_FILE"]).read_text()
+
+
+def test_migrate_keeps_old_data_without_wipe(msystem, env):
+    helper = make(msystem, env)
+    assert helper.run_migration(HDD_UUID, False) is True
+    assert msystem.path("/mnt/ssd/storage/files/1/foto.jpg").is_file()
+
+
+def test_migrate_rolls_back_on_verify_failure(msystem, env):
+    msystem.corrupt = True
+    before_env = Path(env["SP_CONFIG_FILE"]).read_text()
+    helper = make(msystem, env)
+    assert helper.run_migration(HDD_UUID, True) is False
+    job = helper.read_job()
+    assert job["status"] == "failed" and job["error_code"] == "verify_failed"
+    assert Path(env["SP_CONFIG_FILE"]).read_text() == before_env
+    assert msystem.path("/mnt/ssd/storage/files/1/foto.jpg").is_file()  # data lama utuh
+    assert "/mnt/penyimpanan" not in msystem.table
+    assert msystem.ran("systemctl", "start")  # server dijalankan lagi
+
+
+def test_migrate_rolls_back_when_no_space(msystem, env):
+    msystem.free = 10
+    helper = make(msystem, env)
+    assert helper.run_migration(HDD_UUID, False) is False
+    assert helper.read_job()["error_code"] == "insufficient_storage"
+    assert config(env)["PRIMARY_MOUNT_POINT"] == "/mnt/ssd"
+
+
+@pytest.mark.parametrize("uuid, code", [(SSD_UUID, "no_change"), ("1234-ABCD", "unsupported_filesystem")])
+def test_migrate_rejections(msystem, env, uuid, code):
+    helper = make(msystem, env)
+    with pytest.raises(HelperError) as err:
+        helper.op_migrate_primary(uuid, False)
+    assert err.value.code == code
+
+
+def test_auto_migrate_only_for_selected_disk(msystem, env):
+    helper = make(msystem, env)
+    helper.op_set_auto_migrate(HDD_UUID, True, "backup")
+    assert helper.status()["auto_migrate"] == {"uuid": HDD_UUID, "wipe_old": True, "label": "backup"}
+    assert helper.auto_migrate(HDD2_UUID) is False and msystem.spawned == []
+    assert helper.auto_migrate(HDD_UUID) is True
+    assert msystem.spawned == [["--migrate", HDD_UUID, "--wipe-old"]]
+    assert helper.read_auto_migrate() is None  # sekali jalan
+    helper.op_set_auto_migrate(HDD_UUID, False)
+    helper.op_set_auto_migrate(None, False)
+    assert helper.read_auto_migrate() is None

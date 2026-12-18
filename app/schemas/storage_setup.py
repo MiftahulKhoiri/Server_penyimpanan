@@ -32,6 +32,7 @@ class PartitionOut(BaseModel):
     reason: str | None = Field(description="Kode alasan bila tidak bisa dipakai")
     reason_text: str | None
     role: Role | None = Field(description="Sedang dipakai sebagai ssd/hdd")
+    can_migrate: bool = Field(False, description="Bisa jadi tujuan 'Pindahkan penyimpanan' (ext4/xfs/btrfs/f2fs)")
 
 
 class RoleOut(BaseModel):
@@ -58,7 +59,7 @@ class SetupJobOut(BaseModel):
     """Operasi disk terakhir. Pindah lokasi mount berjalan di latar dan menjalankan ulang server."""
 
     id: int
-    op: Literal["mount", "unmount", "set_mount_point"]
+    op: Literal["mount", "unmount", "set_mount_point", "migrate"]
     role: Role
     status: Literal["running", "succeeded", "failed"]
     detail: dict[str, Any] = {}
@@ -67,6 +68,12 @@ class SetupJobOut(BaseModel):
     error_code: str | None = None
     started_at: str | None = None
     finished_at: str | None = None
+
+
+class AutoMigrateOut(BaseModel):
+    uuid: str
+    wipe_old: bool
+    label: str | None = None
 
 
 class StorageSetupOut(BaseModel):
@@ -78,6 +85,30 @@ class StorageSetupOut(BaseModel):
     roles: list[RoleOut] = []
     partitions: list[PartitionOut] = []
     job: SetupJobOut | None = None
+    auto_migrate: AutoMigrateOut | None = Field(
+        None, description="Mode otomatis aktif: pemindahan berjalan sendiri saat disk ini dicolok"
+    )
+
+
+class MigrateRequest(BaseModel):
+    uuid: str = Field(pattern=UUID_PATTERN, description="UUID partisi tujuan (`can_migrate=true`)")
+    wipe_old: bool = Field(False, description="true = kosongkan data lama di penyimpanan sebelumnya setelah berhasil")
+
+
+class MigrateStartOut(BaseModel):
+    detail: str
+    device: str
+    mount_point: str
+
+
+class AutoMigrateRequest(BaseModel):
+    uuid: str | None = Field(None, pattern=UUID_PATTERN, description="null = matikan mode otomatis")
+    wipe_old: bool = False
+    label: str | None = Field(None, max_length=64)
+
+
+class AutoMigrateResponse(BaseModel):
+    auto_migrate: AutoMigrateOut | None
 
 
 class MountRequest(BaseModel):

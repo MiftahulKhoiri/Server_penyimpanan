@@ -27,6 +27,8 @@ _HTTP_STATUS = {
     "device_busy": 409,
     "no_change": 409,
     "not_mounted": 409,
+    "target_not_empty": 409,
+    "insufficient_storage": 507,
     "partition_not_found": 404,
     "invalid_uuid": 422,
     "invalid_mount_point": 422,

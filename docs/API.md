@@ -573,6 +573,8 @@ yang hanya bisa dibuka user layanan. Helper tidak pernah memformat atau menghapu
 | POST | `/storage/setup/hdd/unmount` | Lepas HDD + hapus entri fstab; aman dicabut sesudahnya |
 | PUT | `/storage/setup/{role}/mount-point` | Body `{"mount_point": "/mnt/data"}`: pindah lokasi mount SSD/HDD (disk yang sama). **Server dijalankan ulang** (`202`, `restarting: true`) |
 | GET | `/storage/setup/job` | Status operasi terakhir: `running` → `succeeded` / `failed` (+ `steps`, `message`, `error_code`) |
+| POST | `/storage/setup/migrate` | Body `{"uuid": "...", "wipe_old": false}`: **pindahkan penyimpanan utama** (semua file + database) ke disk lain (`partitions[].can_migrate`). Berjalan di latar (`202`): server berhenti, data disalin + diverifikasi, server jalan dari disk baru. Gagal = pengaturan lama dipulihkan. `wipe_old=true` mengosongkan data lama setelah berhasil. Pantau `job` (`op: "migrate"`) |
+| PUT | `/storage/setup/auto-migrate` | Body `{"uuid": "...", "wipe_old": false, "label": "SSD"}`: mode otomatis, pemindahan berjalan sendiri (sekali) saat disk itu dicolok ke USB. `uuid: null` mematikan. Status di `GET /storage/setup` → `auto_migrate` |
 
 Aturan:
 - **SSD hanya bisa dipindah lokasinya.** Memasang/melepas/mengganti SSD tetap lewat SSH karena
@@ -728,6 +730,8 @@ saat menerima `503`.
 | POST | `/api/v1/storage/setup/{role}/mount` | admin |
 | POST | `/api/v1/storage/setup/{role}/unmount` | admin |
 | PUT | `/api/v1/storage/setup/{role}/mount-point` | admin |
+| POST | `/api/v1/storage/setup/migrate` | admin |
+| PUT | `/api/v1/storage/setup/auto-migrate` | admin |
 | GET | `/api/v1/trash` | user |
 | DELETE | `/api/v1/trash` | user |
 | POST | `/api/v1/trash/{file_id}/restore` | user |
