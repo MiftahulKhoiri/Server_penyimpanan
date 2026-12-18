@@ -49,6 +49,7 @@ import id.serverpenyimpanan.android.data.settings.UiStyle
 import id.serverpenyimpanan.android.ui.account.AccountScreen
 import id.serverpenyimpanan.android.ui.account.ActivityScreen
 import id.serverpenyimpanan.android.ui.account.ChangePasswordScreen
+import id.serverpenyimpanan.android.ui.account.ProfileScreen
 import id.serverpenyimpanan.android.ui.account.SessionsScreen
 import id.serverpenyimpanan.android.ui.admin.AdminScreen
 import id.serverpenyimpanan.android.ui.common.toast
@@ -230,7 +231,11 @@ private fun MainNav(onChangeServer: () -> Unit) {
                     onOpenAdmin = { nav.navigate("admin") },
                     onChangeServer = onChangeServer,
                     onOpenSection = { nav.navigate("settings/$it") },
+                    onOpenProfile = { nav.navigate("profile") },
                 )
+            }
+            composable("profile") {
+                ProfileScreen(onBack = { nav.popBackStack() }, onOpenPassword = { nav.navigate("password") })
             }
             composable("settings/{section}") { e ->
                 AccountScreen(

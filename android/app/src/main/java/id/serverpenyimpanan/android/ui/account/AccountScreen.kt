@@ -77,6 +77,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -180,6 +181,7 @@ fun AccountScreen(
     section: String? = null,
     onOpenSection: (String) -> Unit = {},
     onBack: (() -> Unit)? = null,
+    onOpenProfile: () -> Unit = {},
 ) {
     val vm = appViewModel(key = "account-${section ?: "menu"}") { AccountViewModel(it) }
     val context = LocalContext.current
@@ -202,6 +204,8 @@ fun AccountScreen(
     }
 
     val isAdmin = (vm.me as? Load.Ready)?.data?.isAdmin == true
+    // Muat ulang saat kembali dari layar Profil (nama/foto bisa berubah).
+    LaunchedEffect(Unit) { if (section == null && vm.me is Load.Ready) vm.refresh() }
     val sectionTitle = SettingsSection.entries.firstOrNull { it.key == section }?.title ?: "Pengaturan"
     Scaffold(
         topBar = {
@@ -221,9 +225,13 @@ fun AccountScreen(
                         Load.Loading -> LoadingBox(Modifier.fillMaxWidth().padding(24.dp))
                         is Load.Failed -> ErrorBox(me.error.message ?: "Gagal memuat profil", onRetry = vm::refresh, modifier = Modifier.fillMaxWidth())
                         is Load.Ready -> ListItem(
-                            headlineContent = { Text(me.data.username, style = MaterialTheme.typography.titleLarge) },
-                            supportingContent = { Text(if (me.data.isAdmin) "Administrator" else "Pengguna") },
-                            leadingContent = { Icon(Icons.Filled.AccountCircle, null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary) },
+                            headlineContent = { Text(me.data.shownName, style = MaterialTheme.typography.titleLarge) },
+                            supportingContent = {
+                                Text("@${me.data.username} · ${if (me.data.isAdmin) "Administrator" else "Pengguna"} · Ubah profil")
+                            },
+                            leadingContent = { AvatarImage(me.data, 56.dp) },
+                            trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                            modifier = Modifier.clickable(onClick = onOpenProfile),
                         )
                     }
                     SettingsGroup("Umum") {

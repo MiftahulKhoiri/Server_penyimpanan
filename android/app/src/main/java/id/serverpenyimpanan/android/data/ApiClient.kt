@@ -49,6 +49,8 @@ class ApiClient(serverUrl: String, private val tokens: TokenStorage) {
 
     fun thumbnailUrl(fileId: String) = "${baseUrl}media/$fileId/thumbnail"
     fun streamUrl(fileId: String) = "${baseUrl}media/$fileId/stream"
+    /** Foto profil; `version` (avatar_updated_at) membuat cache lama tidak terpakai setelah diganti. */
+    fun avatarUrl(version: String) = "${baseUrl}auth/me/avatar?v=${enc(version)}"
     private fun enc(value: String) = java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
     fun externalFileUrl(disk: String, path: String) =
         "${baseUrl}external/disks/${enc(disk)}/file?path=${enc(path)}"

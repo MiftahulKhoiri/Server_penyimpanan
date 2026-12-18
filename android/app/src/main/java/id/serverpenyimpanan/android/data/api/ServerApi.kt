@@ -33,6 +33,15 @@ interface ServerApi {
     @GET("auth/me")
     suspend fun me(): UserOut
 
+    @PATCH("auth/me")
+    suspend fun updateProfile(@Body body: ProfileUpdate): UserOut
+
+    @PUT("auth/me/avatar")
+    suspend fun uploadAvatar(@Body body: RequestBody): UserOut
+
+    @DELETE("auth/me/avatar")
+    suspend fun deleteAvatar(): UserOut
+
     @POST("auth/change-password")
     suspend fun changePassword(@Body body: ChangePasswordRequest): TokenResponse
 

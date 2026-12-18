@@ -36,9 +36,15 @@ data class UserOut(
     val storageQuotaBytes: Long? = null,
     val createdAt: String,
     val lastLoginAt: String? = null,
+    val displayName: String? = null,
+    val avatarUpdatedAt: String? = null,
 ) {
     val isAdmin: Boolean get() = role == "admin"
+    val shownName: String get() = displayName?.takeIf { it.isNotBlank() } ?: username
 }
+
+@Serializable
+data class ProfileUpdate(val displayName: String?)
 
 @Serializable
 data class SessionOut(
