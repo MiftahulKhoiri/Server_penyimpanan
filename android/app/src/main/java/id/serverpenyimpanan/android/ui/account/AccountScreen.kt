@@ -1,6 +1,13 @@
 package id.serverpenyimpanan.android.ui.account
 
 import android.Manifest
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.ListItemDefaults
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -170,8 +177,11 @@ fun AccountScreen(
     onOpenTrash: () -> Unit,
     onOpenAdmin: () -> Unit,
     onChangeServer: () -> Unit,
+    section: String? = null,
+    onOpenSection: (String) -> Unit = {},
+    onBack: (() -> Unit)? = null,
 ) {
-    val vm = appViewModel { AccountViewModel(it) }
+    val vm = appViewModel(key = "account-${section ?: "menu"}") { AccountViewModel(it) }
     val context = LocalContext.current
     val container = context.container
     val serverUrl by container.settings.serverUrl.collectAsState()
@@ -191,121 +201,153 @@ fun AccountScreen(
         }
     }
 
+    val isAdmin = (vm.me as? Load.Ready)?.data?.isAdmin == true
+    val sectionTitle = SettingsSection.entries.firstOrNull { it.key == section }?.title ?: "Pengaturan"
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Pengaturan") },
+                title = { Text(sectionTitle) },
+                navigationIcon = {
+                    if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali") }
+                },
                 actions = { IconButton(onClick = vm::refresh) { Icon(Icons.Filled.Refresh, "Muat ulang") } },
             )
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
-            when (val me = vm.me) {
-                Load.Loading -> LoadingBox(Modifier.fillMaxWidth().padding(24.dp))
-                is Load.Failed -> ErrorBox(me.error.message ?: "Gagal memuat profil", onRetry = vm::refresh, modifier = Modifier.fillMaxWidth())
-                is Load.Ready -> ListItem(
-                    headlineContent = { Text(me.data.username, style = MaterialTheme.typography.titleLarge) },
-                    supportingContent = { Text(if (me.data.isAdmin) "Administrator" else "Pengguna") },
-                    leadingContent = { Icon(Icons.Filled.Person, null) },
-                )
-            }
-
-            SectionTitle("Server")
-            ResourceCard(vm.storage, vm.memory, showRam = (vm.me as? Load.Ready)?.data?.isAdmin == true)
-            vm.cpu?.let { CpuCard(it) }
-
-            SectionTitle("Backup otomatis galeri")
-            SwitchRow(Icons.Filled.Backup, "Backup foto ke server", "Foto baru diunggah otomatis ke folder \"${backup.folderName}\"", backup.enabled) { on ->
-                if (on && !AutoBackupWorker.hasMediaPermission(context, backup.includeVideos)) {
-                    permLauncher.launch(buildPerms(backup.includeVideos))
-                } else {
-                    vm.updateBackup(backup.copy(enabled = on))
-                    if (on) container.transfers.runBackupNow()
-                }
-            }
-            if (backup.enabled) {
-                SwitchRow(Icons.Filled.Videocam, "Sertakan video", null, backup.includeVideos) { on ->
-                    if (on && !AutoBackupWorker.hasMediaPermission(context, true)) {
-                        permLauncher.launch(buildPerms(true))
-                    } else {
-                        vm.updateBackup(backup.copy(includeVideos = on))
+            when (section) {
+                null -> {
+                    when (val me = vm.me) {
+                        Load.Loading -> LoadingBox(Modifier.fillMaxWidth().padding(24.dp))
+                        is Load.Failed -> ErrorBox(me.error.message ?: "Gagal memuat profil", onRetry = vm::refresh, modifier = Modifier.fillMaxWidth())
+                        is Load.Ready -> ListItem(
+                            headlineContent = { Text(me.data.username, style = MaterialTheme.typography.titleLarge) },
+                            supportingContent = { Text(if (me.data.isAdmin) "Administrator" else "Pengguna") },
+                            leadingContent = { Icon(Icons.Filled.AccountCircle, null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary) },
+                        )
                     }
+                    SettingsGroup("Umum") {
+                        GroupRow(SettingsSection.TAMPILAN, onOpenSection)
+                        GroupRow(SettingsSection.BACKUP, onOpenSection)
+                    }
+                    SettingsGroup("Penyimpanan") {
+                        GroupRow(SettingsSection.SERVER, onOpenSection)
+                        GroupItem(Icons.Filled.Delete, Color(0xFF757575), "Trash", "File yang dihapus, bisa dipulihkan", onOpenTrash)
+                    }
+                    SettingsGroup("Akun & keamanan") {
+                        GroupRow(SettingsSection.KEAMANAN, onOpenSection)
+                        if (isAdmin) {
+                            GroupItem(Icons.Filled.AdminPanelSettings, Color(0xFFE53935), "Admin server", "Pengguna, disk, backup, statistik", onOpenAdmin)
+                        }
+                    }
+                    SettingsGroup("Aplikasi") {
+                        GroupRow(SettingsSection.TENTANG, onOpenSection)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    ListItem(
+                        headlineContent = { Text("Keluar", color = MaterialTheme.colorScheme.error) },
+                        leadingContent = { Icon(Icons.AutoMirrored.Filled.ExitToApp, null, tint = MaterialTheme.colorScheme.error) },
+                        modifier = Modifier.clickable { vm.logout(all = false) },
+                    )
                 }
-                SwitchRow(Icons.Filled.Wifi, "Hanya lewat Wi-Fi", null, backup.wifiOnly) { vm.updateBackup(backup.copy(wifiOnly = it)) }
-                SwitchRow(Icons.Filled.BatteryChargingFull, "Hanya saat mengisi daya", null, backup.chargingOnly) {
-                    vm.updateBackup(backup.copy(chargingOnly = it))
-                }
-                NavRow("Jalankan backup sekarang", Icons.Filled.CloudUpload) {
-                    container.transfers.runBackupNow()
-                    context.toast("Backup dijalankan")
-                }
-            }
+                SettingsSection.TAMPILAN.key -> {
+                    SectionTitle("Gaya tampilan")
+                    UiStyle.entries.forEach { style ->
+                        ListItem(
+                            headlineContent = { Text(style.title) },
+                            supportingContent = { Text(style.description) },
+                            leadingContent = { RadioButton(selected = uiStyle == style, onClick = null) },
+                            modifier = Modifier.selectable(
+                                selected = uiStyle == style,
+                                role = Role.RadioButton,
+                                onClick = {
+                                    container.settings.setUiStyle(style)
+                                    if (style == UiStyle.GALERI && uiStyle != UiStyle.GALERI) {
+                                        context.toast("Galeri jadi layar pembuka mulai aplikasi dibuka berikutnya")
+                                    }
+                                },
+                            ),
+                        )
+                    }
 
-            SectionTitle("Tampilan")
-            UiStyle.entries.forEach { style ->
-                ListItem(
-                    headlineContent = { Text(style.title) },
-                    supportingContent = { Text(style.description) },
-                    leadingContent = { RadioButton(selected = uiStyle == style, onClick = null) },
-                    modifier = Modifier.selectable(
-                        selected = uiStyle == style,
-                        role = Role.RadioButton,
-                        onClick = {
-                            container.settings.setUiStyle(style)
-                            if (style == UiStyle.GALERI && uiStyle != UiStyle.GALERI) {
-                                context.toast("Galeri jadi layar pembuka mulai aplikasi dibuka berikutnya")
+                    Text(
+                        "Ikon aplikasi",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 8.dp),
+                    )
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        AppIcon.entries.forEach { icon ->
+                            AppIconChoice(icon, selected = appIcon == icon, modifier = Modifier.weight(1f)) {
+                                if (appIcon != icon) {
+                                    AppIcon.set(context, icon)
+                                    appIcon = icon
+                                    context.toast("Ikon diganti. Layar utama HP butuh beberapa detik untuk memperbarui.")
+                                }
                             }
-                        },
-                    ),
-                )
-            }
-
-            Text(
-                "Ikon aplikasi",
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 8.dp),
-            )
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-            ) {
-                AppIcon.entries.forEach { icon ->
-                    AppIconChoice(icon, selected = appIcon == icon, modifier = Modifier.weight(1f)) {
-                        if (appIcon != icon) {
-                            AppIcon.set(context, icon)
-                            appIcon = icon
-                            context.toast("Ikon diganti. Layar utama HP butuh beberapa detik untuk memperbarui.")
                         }
                     }
                 }
+                SettingsSection.BACKUP.key -> {
+                    SwitchRow(Icons.Filled.Backup, "Backup foto ke server", "Foto baru diunggah otomatis ke folder \"${backup.folderName}\"", backup.enabled) { on ->
+                        if (on && !AutoBackupWorker.hasMediaPermission(context, backup.includeVideos)) {
+                            permLauncher.launch(buildPerms(backup.includeVideos))
+                        } else {
+                            vm.updateBackup(backup.copy(enabled = on))
+                            if (on) container.transfers.runBackupNow()
+                        }
+                    }
+                    if (backup.enabled) {
+                        SwitchRow(Icons.Filled.Videocam, "Sertakan video", null, backup.includeVideos) { on ->
+                            if (on && !AutoBackupWorker.hasMediaPermission(context, true)) {
+                                permLauncher.launch(buildPerms(true))
+                            } else {
+                                vm.updateBackup(backup.copy(includeVideos = on))
+                            }
+                        }
+                        SwitchRow(Icons.Filled.Wifi, "Hanya lewat Wi-Fi", null, backup.wifiOnly) { vm.updateBackup(backup.copy(wifiOnly = it)) }
+                        SwitchRow(Icons.Filled.BatteryChargingFull, "Hanya saat mengisi daya", null, backup.chargingOnly) {
+                            vm.updateBackup(backup.copy(chargingOnly = it))
+                        }
+                        NavRow("Jalankan backup sekarang", Icons.Filled.CloudUpload) {
+                            container.transfers.runBackupNow()
+                            context.toast("Backup dijalankan")
+                        }
+                    }
+                }
+                SettingsSection.SERVER.key -> {
+                    SectionTitle("Kapasitas")
+                    ResourceCard(vm.storage, vm.memory, showRam = isAdmin)
+                    vm.cpu?.let {
+                        SectionTitle("Kondisi server")
+                        CpuCard(it)
+                    }
+                    SectionTitle("Alamat server")
+                    ListItem(
+                        headlineContent = { Text("Server") },
+                        supportingContent = { Text(serverUrl ?: "-") },
+                        leadingContent = { Icon(Icons.Filled.Dns, null) },
+                        trailingContent = { Text("Ganti", color = MaterialTheme.colorScheme.primary) },
+                        modifier = Modifier.clickable(onClick = onChangeServer),
+                    )
+                }
+                SettingsSection.KEAMANAN.key -> {
+                    NavRow("Ganti password", Icons.Filled.Lock, onOpenPassword)
+                    NavRow("Sesi login", Icons.Filled.Devices, onOpenSessions)
+                    NavRow("Riwayat aktivitas", Icons.AutoMirrored.Filled.List, onOpenActivity)
+                    HorizontalDivider()
+                    ListItem(
+                        headlineContent = { Text("Keluar dari semua perangkat", color = MaterialTheme.colorScheme.error) },
+                        leadingContent = { Icon(Icons.Filled.PhonelinkErase, null, tint = MaterialTheme.colorScheme.error) },
+                        modifier = Modifier.clickable { confirmLogoutAll = true },
+                    )
+                }
+                SettingsSection.TENTANG.key -> {
+                    UpdateSection()
+                }
             }
-
-            SectionTitle("Keamanan")
-            NavRow("Sesi login", Icons.Filled.Devices, onOpenSessions)
-            NavRow("Riwayat aktivitas", Icons.AutoMirrored.Filled.List, onOpenActivity)
-            NavRow("Ganti password", Icons.Filled.Lock, onOpenPassword)
-
-            SectionTitle("Lainnya")
-            NavRow("Trash", Icons.Filled.Delete, onOpenTrash)
-            if ((vm.me as? Load.Ready)?.data?.isAdmin == true) NavRow("Admin server", Icons.Filled.AdminPanelSettings, onOpenAdmin)
-            UpdateSection()
-            ListItem(
-                headlineContent = { Text("Server") },
-                supportingContent = { Text(serverUrl ?: "-") },
-                leadingContent = { Icon(Icons.Filled.Dns, null) },
-                modifier = Modifier.clickable(onClick = onChangeServer),
-            )
-            HorizontalDivider()
-            ListItem(
-                headlineContent = { Text("Keluar", color = MaterialTheme.colorScheme.error) },
-                leadingContent = { Icon(Icons.AutoMirrored.Filled.ExitToApp, null, tint = MaterialTheme.colorScheme.error) },
-                modifier = Modifier.clickable { vm.logout(all = false) },
-            )
-            ListItem(
-                headlineContent = { Text("Keluar dari semua perangkat", color = MaterialTheme.colorScheme.error) },
-                leadingContent = { Icon(Icons.Filled.PhonelinkErase, null, tint = MaterialTheme.colorScheme.error) },
-                modifier = Modifier.clickable { confirmLogoutAll = true },
-            )
         }
     }
     if (confirmLogoutAll) {
@@ -323,6 +365,44 @@ fun AccountScreen(
 private fun buildPerms(includeVideos: Boolean): Array<String> =
     AutoBackupWorker.requiredPermissions(includeVideos) +
         if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray()
+
+/** Bagian Pengaturan, dikelompokkan per fungsi. */
+enum class SettingsSection(val key: String, val title: String, val subtitle: String, val icon: ImageVector, val color: Color) {
+    TAMPILAN("tampilan", "Tampilan", "Gaya, ikon aplikasi", Icons.Filled.Palette, Color(0xFF7C4DFF)),
+    BACKUP("backup", "Backup galeri", "Unggah foto & video otomatis", Icons.Filled.Backup, Color(0xFF1E88E5)),
+    SERVER("server", "Server & kapasitas", "Ruang, suhu CPU, alamat server", Icons.Filled.Storage, Color(0xFF00897B)),
+    KEAMANAN("keamanan", "Keamanan", "Password, sesi login, aktivitas", Icons.Filled.Lock, Color(0xFFFF8F00)),
+    TENTANG("tentang", "Tentang & pembaruan", "Versi aplikasi, cek pembaruan", Icons.Filled.Info, Color(0xFF546E7A)),
+}
+
+@Composable
+private fun SettingsGroup(title: String, content: @Composable () -> Unit) {
+    SectionTitle(title)
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) { Column { content() } }
+}
+
+@Composable
+private fun GroupItem(icon: ImageVector, color: Color, title: String, subtitle: String, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(title) },
+        supportingContent = { Text(subtitle) },
+        leadingContent = {
+            Box(Modifier.size(36.dp).clip(CircleShape).background(color.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = color, modifier = Modifier.size(20.dp))
+            }
+        },
+        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier.clickable(onClick = onClick),
+    )
+}
+
+@Composable
+private fun GroupRow(section: SettingsSection, onOpen: (String) -> Unit) =
+    GroupItem(section.icon, section.color, section.title, section.subtitle) { onOpen(section.key) }
 
 // ------------------------------------------------------------------
 // Grafik sisa SSD / HDD / RAM

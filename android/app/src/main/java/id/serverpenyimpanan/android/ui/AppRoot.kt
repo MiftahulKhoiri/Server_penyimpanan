@@ -229,6 +229,19 @@ private fun MainNav(onChangeServer: () -> Unit) {
                     onOpenTrash = { nav.navigate("trash") },
                     onOpenAdmin = { nav.navigate("admin") },
                     onChangeServer = onChangeServer,
+                    onOpenSection = { nav.navigate("settings/$it") },
+                )
+            }
+            composable("settings/{section}") { e ->
+                AccountScreen(
+                    onOpenSessions = { nav.navigate("sessions") },
+                    onOpenActivity = { nav.navigate("activity") },
+                    onOpenPassword = { nav.navigate("password") },
+                    onOpenTrash = { nav.navigate("trash") },
+                    onOpenAdmin = { nav.navigate("admin") },
+                    onChangeServer = onChangeServer,
+                    section = e.arguments?.getString("section"),
+                    onBack = { nav.popBackStack() },
                 )
             }
             composable("external") {
