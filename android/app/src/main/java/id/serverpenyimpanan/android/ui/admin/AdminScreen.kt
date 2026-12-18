@@ -187,11 +187,6 @@ class AdminViewModel(private val app: AppContainer) : ViewModel() {
         }
     }
 
-    fun mountHdd(partition: PartitionOut) {
-        val uuid = partition.uuid ?: return
-        diskAction("Memasang ${partition.path}…") { apiCall { api.mountDisk("hdd", MountRequest(uuid)) } }
-    }
-
     fun unmountHdd() = diskAction("Melepas HDD…") { apiCall { api.unmountDisk("hdd") } }
 
     fun setMountPoint(role: String, mountPoint: String) {
@@ -220,53 +215,12 @@ class AdminViewModel(private val app: AppContainer) : ViewModel() {
         }
     }
 
-    /** Pindahkan penyimpanan utama ke disk lain; dipantau sampai selesai (bisa lama untuk data besar). */
-    fun migrate(partition: PartitionOut, wipeOld: Boolean) {
-        val uuid = partition.uuid ?: return
-        if (diskBusy != null) return
-        diskWatcher?.cancel()
-        diskWatcher = viewModelScope.launch {
-            diskBusy = "Memulai pemindahan penyimpanan…"
-            val previousId = runCatching { apiCall { api.storageSetupJob() }.job?.id }.getOrNull() ?: 0
-            try {
-                apiCall { api.migrateStorage(MigrateRequest(uuid, wipeOld)) }
-                message = waitForMigration(previousId)
-            } catch (e: ApiException) {
-                message = e.message
-            } finally {
-                diskBusy = null
-                loadDisks()
-            }
-        }
-    }
-
     fun setAutoMigrate(partition: PartitionOut?, wipeOld: Boolean) = act(
         if (partition == null) "Mode otomatis dimatikan" else "Mode otomatis aktif untuk ${partition.label ?: partition.path}",
         { loadDisks() },
     ) {
         apiCall {
             api.setAutoMigrate(AutoMigrateRequest(partition?.uuid, wipeOld, partition?.let { it.label ?: it.model }))
-        }
-    }
-
-    /** Pantau job "migrate"; langkah terakhir ditampilkan sebagai progres. Server mati selama penyalinan. */
-    private suspend fun waitForMigration(previousId: Int): String {
-        delay(2_000)
-        var offline = 0
-        while (true) {
-            val job = runCatching { apiCall { api.storageSetupJob() }.job }.getOrNull()
-            if (job == null) {
-                offline++
-                diskBusy = "Server berhenti sementara selama data disalin. Jangan cabut disk…"
-                if (offline > 3600) return "Server belum kembali. Coba Muat ulang nanti."
-            } else if (job.id > previousId && job.op == "migrate") {
-                offline = 0
-                if (!job.isRunning) {
-                    return if (job.status == "succeeded") job.message ?: "Selesai" else "Gagal: ${job.message ?: job.errorCode}"
-                }
-                diskBusy = job.steps.lastOrNull() ?: "Memindahkan penyimpanan…"
-            }
-            delay(2_000)
         }
     }
 
@@ -356,7 +310,7 @@ fun AdminScreen(onBack: () -> Unit) {
         ) { inner ->
             Column(Modifier.padding(inner).fillMaxSize()) {
                 PrimaryScrollableTabRow(selectedTabIndex = tab) {
-                    listOf("Dashboard", "Pengguna", "Backup", "Disk", "Aktivitas").forEachIndexed { i, t ->
+                    listOf("Dashboard", "Pengguna", "Backup HDD", "Disk", "Aktivitas").forEachIndexed { i, t ->
                         Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) })
                     }
                 }

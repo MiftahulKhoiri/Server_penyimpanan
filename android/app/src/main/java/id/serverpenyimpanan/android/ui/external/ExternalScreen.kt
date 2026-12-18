@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.UsbOff
@@ -274,6 +276,7 @@ fun ExternalScreen(
     var deleteFor by remember { mutableStateOf<ExternalEntry?>(null) }
     var newFolder by remember { mutableStateOf(false) }
     var ejectAsk by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var manage by remember { mutableStateOf<Pair<String, String>?>(null) }
     val toast: (String) -> Unit = { context.toast(it) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) vm.upload(uris, context, toast)
@@ -291,6 +294,9 @@ fun ExternalScreen(
                     if (disk != null) {
                         IconButton(enabled = writable, onClick = { newFolder = true }) { Icon(Icons.Filled.CreateNewFolder, "Folder baru") }
                         IconButton(enabled = writable, onClick = { picker.launch(arrayOf("*/*")) }) { Icon(Icons.Filled.Upload, "Unggah ke disk") }
+                        IconButton(enabled = vm.busy == null, onClick = { manage = disk to (title ?: disk) }) {
+                            Icon(Icons.Filled.Settings, "Atur disk")
+                        }
                         IconButton(enabled = vm.busy == null, onClick = { ejectAsk = disk to (title ?: disk) }) {
                             Icon(Icons.Filled.Eject, "Lepas dengan aman")
                         }
@@ -327,8 +333,13 @@ fun ExternalScreen(
                                         },
                                         leadingContent = { Icon(Icons.Filled.Usb, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp)) },
                                         trailingContent = {
-                                            IconButton(enabled = vm.busy == null, onClick = { ejectAsk = item.id to item.label }) {
-                                                Icon(Icons.Filled.Eject, "Lepas dengan aman")
+                                            Row {
+                                                IconButton(enabled = vm.busy == null, onClick = { manage = item.id to item.label }) {
+                                                    Icon(Icons.Filled.Settings, "Atur disk")
+                                                }
+                                                IconButton(enabled = vm.busy == null, onClick = { ejectAsk = item.id to item.label }) {
+                                                    Icon(Icons.Filled.Eject, "Lepas dengan aman")
+                                                }
                                             }
                                         },
                                         modifier = Modifier.combinedClickable(onClick = { onOpenDisk(item.id, item.label) }),
@@ -461,6 +472,14 @@ fun ExternalScreen(
                 }
             },
             dismissButton = { TextButton(onClick = { deleteFor = null }) { Text("Batal") } },
+        )
+    }
+    manage?.let { (id, label) ->
+        DiskSettingsDialog(
+            diskId = id,
+            label = label,
+            onDismiss = { manage = null },
+            onChanged = { if (disk == null) vm.refresh() else onEjected() },
         )
     }
     ejectAsk?.let { (id, label) ->

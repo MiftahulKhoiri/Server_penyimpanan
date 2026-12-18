@@ -238,6 +238,15 @@ interface ServerApi {
     @PUT("storage/setup/{role}/mount-point")
     suspend fun setMountPoint(@Path("role") role: String, @Body body: MountPointRequest): SetupActionOut
 
+    @PUT("storage/setup/read-only")
+    suspend fun setDiskReadOnly(@Body body: ReadOnlyRequest): ReadOnlyOut
+
+    @GET("storage/setup/disks/{disk}/health")
+    suspend fun diskHealth(@Path("disk") disk: String): DiskHealthOut
+
+    @POST("storage/setup/disks/{disk}/self-test")
+    suspend fun diskSelfTest(@Path("disk") disk: String): SelfTestStartOut
+
     @POST("storage/setup/migrate")
     suspend fun migrateStorage(@Body body: MigrateRequest): MigrateStartOut
 

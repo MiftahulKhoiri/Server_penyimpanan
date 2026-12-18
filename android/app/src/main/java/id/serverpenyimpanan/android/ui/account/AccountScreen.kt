@@ -341,10 +341,8 @@ fun AccountScreen(
                     }
                     SectionTitle("Alamat server")
                     id.serverpenyimpanan.android.ui.common.ServerAddressList()
-                    NavRow("Atur ulang server", Icons.Filled.Dns, onChangeServer)
                 }
                 SettingsSection.KEAMANAN.key -> {
-                    NavRow("Ganti password", Icons.Filled.Lock, onOpenPassword)
                     NavRow("Sesi login", Icons.Filled.Devices, onOpenSessions)
                     NavRow("Riwayat aktivitas", Icons.AutoMirrored.Filled.List, onOpenActivity)
                     HorizontalDivider()
@@ -428,7 +426,7 @@ enum class SettingsSection(val key: String, val title: String, val subtitle: Str
     TAMPILAN("tampilan", "Tampilan", "Gaya, huruf, ikon aplikasi", Icons.Filled.Palette, Color(0xFF7C4DFF)),
     BACKUP("backup", "Backup galeri", "Unggah foto & video otomatis", Icons.Filled.Backup, Color(0xFF1E88E5)),
     SERVER("server", "Server & kapasitas", "Ruang, suhu CPU, alamat server", Icons.Filled.Storage, Color(0xFF00897B)),
-    KEAMANAN("keamanan", "Keamanan", "Password, sesi login, aktivitas", Icons.Filled.Lock, Color(0xFFFF8F00)),
+    KEAMANAN("keamanan", "Keamanan", "Sesi login, aktivitas, keluar dari perangkat", Icons.Filled.Lock, Color(0xFFFF8F00)),
     TENTANG("tentang", "Tentang & pembaruan", "Versi aplikasi, cek pembaruan", Icons.Filled.Info, Color(0xFF546E7A)),
 }
 

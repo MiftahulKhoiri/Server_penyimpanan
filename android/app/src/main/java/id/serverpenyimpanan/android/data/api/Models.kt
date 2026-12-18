@@ -388,6 +388,7 @@ data class PartitionOut(
     val reasonText: String? = null,
     val role: String? = null,
     val canMigrate: Boolean = false,
+    val readOnlyLocked: Boolean = false,
 )
 
 @Serializable
@@ -463,6 +464,37 @@ data class SetupActionOut(val detail: String, val restarting: Boolean, val job: 
 
 @Serializable
 data class SetupJobResponse(val job: SetupJobOut? = null)
+
+@Serializable
+data class ReadOnlyRequest(val uuid: String, val locked: Boolean)
+
+@Serializable
+data class ReadOnlyOut(val uuid: String, val locked: Boolean)
+
+@Serializable
+data class SelfTestResultOut(val type: String, val result: String, val passed: Boolean, val hours: Int? = null)
+
+@Serializable
+data class DiskHealthOut(
+    val disk: String,
+    val status: String,
+    val model: String? = null,
+    val serial: String? = null,
+    val capacityBytes: Long? = null,
+    val temperatureC: Int? = null,
+    val powerOnHours: Int? = null,
+    val reallocatedSectors: Long? = null,
+    val pendingSectors: Long? = null,
+    val uncorrectableSectors: Long? = null,
+    val percentageUsed: Int? = null,
+    val problems: List<String> = emptyList(),
+    val testRunning: Boolean = false,
+    val testRemainingPercent: Int? = null,
+    val lastTest: SelfTestResultOut? = null,
+)
+
+@Serializable
+data class SelfTestStartOut(val detail: String, val minutes: Int)
 
 // ---------------- Disk eksternal ----------------
 @Serializable
