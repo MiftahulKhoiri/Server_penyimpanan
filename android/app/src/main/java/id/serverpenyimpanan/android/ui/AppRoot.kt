@@ -102,11 +102,11 @@ private fun MainNav(onChangeServer: () -> Unit) {
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val style = LocalUiStyle.current
-    // Gaya "Galeri dulu": Galeri jadi tab pertama dan layar pembuka.
+    // Aplikasi selalu dibuka ke Beranda; gaya "Galeri dulu" menaruh Galeri tepat setelahnya.
     val tabs = remember(style) {
-        if (style == UiStyle.GALERI) listOf(Tab.GALLERY, Tab.HOME, Tab.FILES, Tab.TRANSFERS, Tab.ACCOUNT) else Tab.entries.toList()
+        if (style == UiStyle.GALERI) listOf(Tab.HOME, Tab.GALLERY, Tab.FILES, Tab.TRANSFERS, Tab.ACCOUNT) else Tab.entries.toList()
     }
-    val startRoute = remember { tabs.first().route }
+    val startRoute = Tab.HOME.route
     val showBar = Tab.entries.any { it.route == route }
     // Buka layar dari notifikasi (mis. pembaruan aplikasi).
     val deepLink by DeepLinks.pending.collectAsState()
@@ -174,6 +174,7 @@ private fun MainNav(onChangeServer: () -> Unit) {
         NavHost(nav, startDestination = startRoute, modifier = Modifier.padding(bottom = padding.calculateBottomPadding())) {
             composable(Tab.HOME.route) {
                 HomeScreen(
+                    onOpenProfile = { nav.navigate("profile") },
                     onOpenCategory = { key, title -> nav.navigate("category/$key?title=${Uri.encode(title)}") },
                     onOpenFile = openFile,
                     onOpenExternalDisk = { d, label -> nav.navigate("external/${Uri.encode(d)}?path=&title=${Uri.encode(label)}") },

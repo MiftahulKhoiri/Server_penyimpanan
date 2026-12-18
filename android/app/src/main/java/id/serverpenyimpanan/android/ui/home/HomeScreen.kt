@@ -1,6 +1,10 @@
 package id.serverpenyimpanan.android.ui.home
 
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.runtime.LaunchedEffect
+import id.serverpenyimpanan.android.ui.account.AvatarImage
+import id.serverpenyimpanan.android.data.api.UserOut
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -118,6 +122,8 @@ class HomeViewModel(private val app: AppContainer) : ViewModel() {
         private set
     var ejecting by mutableStateOf<String?>(null)
         private set
+    var me by mutableStateOf<UserOut?>(null)
+        private set
 
     init { refresh() }
 
@@ -125,6 +131,7 @@ class HomeViewModel(private val app: AppContainer) : ViewModel() {
         refreshing = true
         viewModelScope.launch {
             val api = app.client().api
+            val m = async { runCatching { apiCall { api.me() } } }
             val s = async { runCatching { apiCall { api.storageStatus() } } }
             val c = async { runCatching { apiCall { api.categories() }.items } }
             val r = async { runCatching { apiCall { api.listFiles(category = "recent", sort = "updated_at", order = "desc", pageSize = 10) }.items } }
@@ -139,6 +146,7 @@ class HomeViewModel(private val app: AppContainer) : ViewModel() {
             cpu = st?.await()?.getOrNull()?.cpu
             disks = d?.await()?.getOrNull() ?: emptyList()
             lastBackup = b?.await()?.getOrNull()
+            me = m.await().getOrNull() ?: me
             refreshing = false
         }
     }
@@ -157,6 +165,7 @@ class HomeViewModel(private val app: AppContainer) : ViewModel() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
+    onOpenProfile: () -> Unit,
     onOpenCategory: (key: String, title: String) -> Unit,
     onOpenFile: (FileOut) -> Unit,
     onOpenExternalDisk: (id: String, label: String) -> Unit,
@@ -165,6 +174,8 @@ fun HomeScreen(
     val context = LocalContext.current
     val client = context.container.client()
     var ejectAsk by remember { mutableStateOf<ExternalDisk?>(null) }
+    // Muat ulang saat kembali ke Beranda (mis. setelah ganti foto/nama profil).
+    LaunchedEffect(Unit) { if (vm.me != null) vm.refresh() }
 
     Scaffold(topBar = { TopAppBar(title = { Text("Beranda") }) }) { padding ->
         PullToRefreshBox(
@@ -173,6 +184,24 @@ fun HomeScreen(
             modifier = Modifier.padding(padding).fillMaxSize(),
         ) {
             LazyColumn(Modifier.fillMaxSize()) {
+                item {
+                    val user = vm.me
+                    ListItem(
+                        headlineContent = {
+                            Text(
+                                user?.let { "Halo, ${it.shownName}" } ?: "Halo",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        },
+                        supportingContent = {
+                            Text(user?.let { "@${it.username} · ${if (it.isAdmin) "Administrator" else "Pengguna"}" } ?: "")
+                        },
+                        leadingContent = { AvatarImage(user, 52.dp) },
+                        trailingContent = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Profil") },
+                        modifier = Modifier.clickable(onClick = onOpenProfile),
+                    )
+                }
                 item { StorageCard(vm.storage, vm.online) }
                 vm.cpu?.let { cpu -> item { CpuCard(cpu) } }
 

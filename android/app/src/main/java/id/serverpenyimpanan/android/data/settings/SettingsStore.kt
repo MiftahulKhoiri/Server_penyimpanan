@@ -21,7 +21,7 @@ enum class UiStyle(val key: String, val title: String, val description: String) 
     SISTEM("sistem", "Ikuti sistem", "Warna mengikuti wallpaper HP (Material You), terang/gelap mengikuti HP"),
     BERSIH("bersih", "Bersih & terang", "Putih dengan aksen biru, sudut membulat"),
     GELAP("gelap", "Gelap modern", "Selalu gelap dengan aksen hijau toska dan menu bawah melayang"),
-    GALERI("galeri", "Galeri dulu", "Krem hangat dengan aksen oranye, aplikasi dibuka langsung ke Galeri"),
+    GALERI("galeri", "Galeri dulu", "Krem hangat dengan aksen oranye, Galeri di urutan kedua menu bawah"),
     ;
 
     companion object {

@@ -272,10 +272,7 @@ fun AccountScreen(
                                 role = Role.RadioButton,
                                 onClick = {
                                     container.settings.setUiStyle(style)
-                                    if (style == UiStyle.GALERI && uiStyle != UiStyle.GALERI) {
-                                        context.toast("Galeri jadi layar pembuka mulai aplikasi dibuka berikutnya")
-                                    }
-                                },
+                                        },
                             ),
                         )
                     }
