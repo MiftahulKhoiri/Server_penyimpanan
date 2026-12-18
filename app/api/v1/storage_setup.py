@@ -22,12 +22,16 @@ from app.schemas.storage_setup import (
     AutoMigrateOut,
     AutoMigrateRequest,
     AutoMigrateResponse,
+    DiskHealthOut,
     MigrateRequest,
     MigrateStartOut,
     MountPointRequest,
     MountRequest,
     PartitionOut,
+    ReadOnlyOut,
+    ReadOnlyRequest,
     Role,
+    SelfTestStartOut,
     RoleOut,
     SetupActionOut,
     SetupJobOut,
@@ -57,6 +61,7 @@ _ACTION_RESPONSES: dict[int | str, dict[str, Any]] = {
     503: {"description": "Helper belum terpasang"},
 }
 RolePath = Annotated[Role, Path(description="ssd = penyimpanan utama, hdd = backup")]
+DiskPath = Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{1,32}$", description="Nama disk dari `partitions[].disk`, mis. sda")]
 
 
 async def _call(settings, op: str, **params) -> dict:  # type: ignore[no-untyped-def]
@@ -113,7 +118,7 @@ async def storage_setup_status(admin: AdminUser, settings: SettingsDep) -> Stora
 
 
 def _can_migrate(p: dict) -> bool:
-    if p.get("role") is not None or p.get("system"):
+    if p.get("role") is not None or p.get("system") or p.get("read_only_locked"):
         return False
     external = (p.get("mountpoint") or "").startswith("/media/penyimpanan/")
     return bool(p.get("usable")) or (p.get("reason") == "mounted_elsewhere" and external)
@@ -218,3 +223,36 @@ async def storage_auto_migrate(
     )
     auto = result.get("auto_migrate")
     return AutoMigrateResponse(auto_migrate=AutoMigrateOut(**auto) if auto else None)
+
+
+@router.put("/read-only", response_model=ReadOnlyOut, responses=_ACTION_RESPONSES)
+async def storage_read_only(
+    body: ReadOnlyRequest, request: Request, admin: AdminUser, db: DbSession, settings: SettingsDep
+) -> ReadOnlyOut:
+    """Kunci disk hanya-baca (isi penting): selalu dipasang read-only sebagai Disk USB dan tidak bisa
+    dijadikan HDD backup atau tujuan pindah penyimpanan. Berlaku saat disk dipasang berikutnya."""
+    result = await _call(settings, "set_readonly", uuid=body.uuid, locked=body.locked)
+    await run_in_threadpool(
+        _log, db, request, admin, "storage.read_only", "external", {"uuid": body.uuid, "locked": body.locked}
+    )
+    return ReadOnlyOut(uuid=str(result.get("uuid", body.uuid)), locked=bool(result.get("locked")))
+
+
+@router.get("/disks/{disk}/health", response_model=DiskHealthOut, responses=_ACTION_RESPONSES)
+async def storage_disk_health(disk: DiskPath, admin: AdminUser, settings: SettingsDep) -> DiskHealthOut:
+    """Kesehatan disk dari S.M.A.R.T. (smartctl, hanya baca): status, suhu, jam pakai, bad sector,
+    dan hasil tes terakhir."""
+    result = await _call(settings, "disk_health", disk=disk)
+    return DiskHealthOut(**result["health"])
+
+
+@router.post("/disks/{disk}/self-test", response_model=SelfTestStartOut, status_code=202, responses=_ACTION_RESPONSES)
+async def storage_disk_self_test(
+    disk: DiskPath, request: Request, admin: AdminUser, db: DbSession, settings: SettingsDep
+) -> SelfTestStartOut:
+    """Mulai tes singkat S.M.A.R.T. (±2 menit, dikerjakan disk sendiri, tidak mengubah data).
+    Hasilnya muncul di `last_test` pada GET .../health."""
+    result = await _call(settings, "disk_selftest", disk=disk)
+    await run_in_threadpool(_log, db, request, admin, "storage.self_test", "external", {"disk": disk})
+    minutes = int(result.get("minutes") or 2)
+    return SelfTestStartOut(detail=f"Tes singkat dimulai, selesai sekitar {minutes} menit", minutes=minutes)

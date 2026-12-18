@@ -893,6 +893,166 @@
         "title": "DeviceSummary",
         "type": "object"
       },
+      "DiskHealthOut": {
+        "description": "Ringkasan S.M.A.R.T. satu disk (hanya baca).",
+        "properties": {
+          "capacity_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capacity Bytes"
+          },
+          "disk": {
+            "description": "Nama disk, mis. sda",
+            "title": "Disk",
+            "type": "string"
+          },
+          "last_test": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SelfTestResultOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "pending_sectors": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending Sectors"
+          },
+          "percentage_used": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Umur pakai SSD NVMe (%)",
+            "title": "Percentage Used"
+          },
+          "power_on_hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Power On Hours"
+          },
+          "problems": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "reallocated_sectors": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reallocated Sectors"
+          },
+          "serial": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serial"
+          },
+          "status": {
+            "enum": [
+              "good",
+              "warning",
+              "bad",
+              "unsupported"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "temperature_c": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature C"
+          },
+          "test_remaining_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Test Remaining Percent"
+          },
+          "test_running": {
+            "default": false,
+            "title": "Test Running",
+            "type": "boolean"
+          },
+          "uncorrectable_sectors": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uncorrectable Sectors"
+          }
+        },
+        "required": [
+          "disk",
+          "status"
+        ],
+        "title": "DiskHealthOut",
+        "type": "object"
+      },
       "EmptyTrashResult": {
         "properties": {
           "purged_items": {
@@ -1929,6 +2089,12 @@
             "title": "Path",
             "type": "string"
           },
+          "read_only_locked": {
+            "default": false,
+            "description": "Dikunci hanya-baca: selalu dipasang read-only, tidak bisa jadi backup/tujuan pindah",
+            "title": "Read Only Locked",
+            "type": "boolean"
+          },
           "reason": {
             "anyOf": [
               {
@@ -2087,6 +2253,44 @@
           "bytes"
         ],
         "title": "PurgeResult",
+        "type": "object"
+      },
+      "ReadOnlyOut": {
+        "properties": {
+          "locked": {
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "uuid": {
+            "title": "Uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "uuid",
+          "locked"
+        ],
+        "title": "ReadOnlyOut",
+        "type": "object"
+      },
+      "ReadOnlyRequest": {
+        "properties": {
+          "locked": {
+            "description": "true = kunci hanya-baca (berlaku saat disk dipasang berikutnya)",
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "uuid": {
+            "pattern": "^[0-9A-Fa-f][0-9A-Fa-f-]{3,63}$",
+            "title": "Uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "uuid",
+          "locked"
+        ],
+        "title": "ReadOnlyRequest",
         "type": "object"
       },
       "RefreshRequest": {
@@ -2342,6 +2546,58 @@
           "can_unmount"
         ],
         "title": "RoleOut",
+        "type": "object"
+      },
+      "SelfTestResultOut": {
+        "properties": {
+          "hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hours"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "result": {
+            "title": "Result",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "result",
+          "passed"
+        ],
+        "title": "SelfTestResultOut",
+        "type": "object"
+      },
+      "SelfTestStartOut": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "minutes": {
+            "title": "Minutes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "detail",
+          "minutes"
+        ],
+        "title": "SelfTestStartOut",
         "type": "object"
       },
       "SessionOut": {
@@ -8587,6 +8843,150 @@
         ]
       }
     },
+    "/api/v1/storage/setup/disks/{disk}/health": {
+      "get": {
+        "description": "Kesehatan disk dari S.M.A.R.T. (smartctl, hanya baca): status, suhu, jam pakai, bad sector,\ndan hasil tes terakhir.",
+        "operationId": "storage_disk_health",
+        "parameters": [
+          {
+            "description": "Nama disk dari `partitions[].disk`, mis. sda",
+            "in": "path",
+            "name": "disk",
+            "required": true,
+            "schema": {
+              "description": "Nama disk dari `partitions[].disk`, mis. sda",
+              "pattern": "^[A-Za-z0-9_-]{1,32}$",
+              "title": "Disk",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiskHealthOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Tidak terautentikasi"
+          },
+          "403": {
+            "description": "Bukan admin"
+          },
+          "404": {
+            "description": "Partisi tidak ditemukan"
+          },
+          "409": {
+            "description": "Bentrok: disk/lokasi sedang dipakai, backup berjalan, atau operasi lain berjalan"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Body request terlalu besar"
+          },
+          "422": {
+            "description": "Input/disk tidak bisa dipakai (mis. disk sistem, filesystem bukan ext4)"
+          },
+          "502": {
+            "description": "Perintah sistem gagal (mount, fstab)"
+          },
+          "503": {
+            "description": "Helper belum terpasang"
+          }
+        },
+        "security": [
+          {
+            "BearerToken": []
+          }
+        ],
+        "summary": "Storage Disk Health",
+        "tags": [
+          "storage"
+        ]
+      }
+    },
+    "/api/v1/storage/setup/disks/{disk}/self-test": {
+      "post": {
+        "description": "Mulai tes singkat S.M.A.R.T. (±2 menit, dikerjakan disk sendiri, tidak mengubah data).\nHasilnya muncul di `last_test` pada GET .../health.",
+        "operationId": "storage_disk_self_test",
+        "parameters": [
+          {
+            "description": "Nama disk dari `partitions[].disk`, mis. sda",
+            "in": "path",
+            "name": "disk",
+            "required": true,
+            "schema": {
+              "description": "Nama disk dari `partitions[].disk`, mis. sda",
+              "pattern": "^[A-Za-z0-9_-]{1,32}$",
+              "title": "Disk",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SelfTestStartOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Tidak terautentikasi"
+          },
+          "403": {
+            "description": "Bukan admin"
+          },
+          "404": {
+            "description": "Partisi tidak ditemukan"
+          },
+          "409": {
+            "description": "Bentrok: disk/lokasi sedang dipakai, backup berjalan, atau operasi lain berjalan"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Body request terlalu besar"
+          },
+          "422": {
+            "description": "Input/disk tidak bisa dipakai (mis. disk sistem, filesystem bukan ext4)"
+          },
+          "502": {
+            "description": "Perintah sistem gagal (mount, fstab)"
+          },
+          "503": {
+            "description": "Helper belum terpasang"
+          }
+        },
+        "security": [
+          {
+            "BearerToken": []
+          }
+        ],
+        "summary": "Storage Disk Self Test",
+        "tags": [
+          "storage"
+        ]
+      }
+    },
     "/api/v1/storage/setup/job": {
       "get": {
         "description": "Status operasi disk terakhir (dipakai untuk memantau pindah lokasi mount).",
@@ -8706,6 +9106,74 @@
           }
         ],
         "summary": "Storage Migrate",
+        "tags": [
+          "storage"
+        ]
+      }
+    },
+    "/api/v1/storage/setup/read-only": {
+      "put": {
+        "description": "Kunci disk hanya-baca (isi penting): selalu dipasang read-only sebagai Disk USB dan tidak bisa\ndijadikan HDD backup atau tujuan pindah penyimpanan. Berlaku saat disk dipasang berikutnya.",
+        "operationId": "storage_read_only",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadOnlyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadOnlyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Tidak terautentikasi"
+          },
+          "403": {
+            "description": "Bukan admin"
+          },
+          "404": {
+            "description": "Partisi tidak ditemukan"
+          },
+          "409": {
+            "description": "Bentrok: disk/lokasi sedang dipakai, backup berjalan, atau operasi lain berjalan"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Body request terlalu besar"
+          },
+          "422": {
+            "description": "Input/disk tidak bisa dipakai (mis. disk sistem, filesystem bukan ext4)"
+          },
+          "502": {
+            "description": "Perintah sistem gagal (mount, fstab)"
+          },
+          "503": {
+            "description": "Helper belum terpasang"
+          }
+        },
+        "security": [
+          {
+            "BearerToken": []
+          }
+        ],
+        "summary": "Storage Read Only",
         "tags": [
           "storage"
         ]

@@ -33,6 +33,9 @@ class PartitionOut(BaseModel):
     reason_text: str | None
     role: Role | None = Field(description="Sedang dipakai sebagai ssd/hdd")
     can_migrate: bool = Field(False, description="Bisa jadi tujuan 'Pindahkan penyimpanan' (ext4/xfs/btrfs/f2fs)")
+    read_only_locked: bool = Field(
+        False, description="Dikunci hanya-baca: selalu dipasang read-only, tidak bisa jadi backup/tujuan pindah"
+    )
 
 
 class RoleOut(BaseModel):
@@ -129,3 +132,45 @@ class SetupActionOut(BaseModel):
 
 class SetupJobResponse(BaseModel):
     job: SetupJobOut | None
+
+
+class ReadOnlyRequest(BaseModel):
+    uuid: str = Field(pattern=UUID_PATTERN)
+    locked: bool = Field(description="true = kunci hanya-baca (berlaku saat disk dipasang berikutnya)")
+
+
+class ReadOnlyOut(BaseModel):
+    uuid: str
+    locked: bool
+
+
+class SelfTestResultOut(BaseModel):
+    type: str
+    result: str
+    passed: bool
+    hours: int | None = None
+
+
+class DiskHealthOut(BaseModel):
+    """Ringkasan S.M.A.R.T. satu disk (hanya baca)."""
+
+    disk: str = Field(description="Nama disk, mis. sda")
+    status: Literal["good", "warning", "bad", "unsupported"]
+    model: str | None = None
+    serial: str | None = None
+    capacity_bytes: int | None = None
+    temperature_c: int | None = None
+    power_on_hours: int | None = None
+    reallocated_sectors: int | None = None
+    pending_sectors: int | None = None
+    uncorrectable_sectors: int | None = None
+    percentage_used: int | None = Field(None, description="Umur pakai SSD NVMe (%)")
+    problems: list[str] = []
+    test_running: bool = False
+    test_remaining_percent: int | None = None
+    last_test: SelfTestResultOut | None = None
+
+
+class SelfTestStartOut(BaseModel):
+    detail: str
+    minutes: int

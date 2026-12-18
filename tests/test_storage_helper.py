@@ -694,3 +694,99 @@ def test_auto_migrate_only_for_selected_disk(msystem, env):
     helper.op_set_auto_migrate(HDD_UUID, False)
     helper.op_set_auto_migrate(None, False)
     assert helper.read_auto_migrate() is None
+
+
+# ---------------------------------------------------------------- satu alur Disk USB, kunci hanya-baca, SMART
+def _as_external(system: FakeSystem, kname: str = "sdb1", name: str = "backup") -> str:
+    """Pasang sdb1 seolah-olah di-mount otomatis sebagai Disk USB."""
+    mount_point = f"{helper_mod.EXTERNAL_ROOT}/{name}"
+    system.path(mount_point).mkdir(parents=True, exist_ok=True)
+    system.table[mount_point] = (f"/dev/{kname}", "ext4")
+    system._node("name", kname)["mountpoint"] = mount_point
+    state = system.path(helper_mod.EXTERNAL_STATE_DIR)
+    state.mkdir(parents=True, exist_ok=True)
+    (state / kname).write_text(mount_point + "\n")
+    return mount_point
+
+
+def test_mount_hdd_from_usb_disk_detaches_it_first(system, env):
+    mount_point = _as_external(system)
+    make(system, env).op_mount("hdd", HDD_UUID)
+    assert ["systemctl", "stop", "penyimpanan-external@sdb1.service"] in system.calls
+    assert mount_point not in system.mounts()
+    assert system.mounts()["/mnt/hdd"][0] == "/dev/sdb1"
+    assert f"UUID={HDD_UUID} /mnt/hdd" in fstab(env)
+    assert not system.path(helper_mod.EXTERNAL_STATE_DIR + "/sdb1").exists()
+
+
+def test_read_only_lock_blocks_backup_and_migrate(system, env):
+    helper = make(system, env)
+    helper.op_set_readonly(HDD_UUID.upper(), True)
+    assert HDD_UUID in helper.readonly_uuids()
+    part = next(p for p in helper.status()["partitions"] if p["uuid"] == HDD_UUID)
+    assert part["read_only_locked"] is True
+    with pytest.raises(HelperError) as exc:
+        make(system, env).op_mount("hdd", HDD_UUID)
+    assert exc.value.code == "disk_read_only"
+    assert fstab(env) == FSTAB
+    with pytest.raises(HelperError) as exc:
+        make(system, env).op_migrate_primary(HDD_UUID, False)
+    assert exc.value.code == "disk_read_only"
+    make(system, env).op_set_readonly(HDD_UUID, False)
+    assert HDD_UUID not in make(system, env).readonly_uuids()
+
+
+def test_eject_external_uses_shared_detach(system, env):
+    mount_point = _as_external(system)
+    assert make(system, env).op_eject_external("backup") == ({"ejected": "backup"}, None)
+    assert mount_point not in system.mounts()
+
+
+SMART_OK = {
+    "smartctl": {"exit_status": 0},
+    "model_name": "WDC WD5000BPVT", "serial_number": "X1", "user_capacity": {"bytes": 500107862016},
+    "smart_status": {"passed": True}, "temperature": {"current": 33}, "power_on_time": {"hours": 3879},
+    "ata_smart_attributes": {"table": [
+        {"id": 5, "raw": {"value": 0}}, {"id": 197, "raw": {"value": 0}}, {"id": 198, "raw": {"value": 0}},
+    ]},
+    "ata_smart_self_test_log": {"standard": {"table": [
+        {"type": {"string": "Short offline"}, "status": {"string": "Completed without error", "passed": True},
+         "lifetime_hours": 3800},
+    ]}},
+}
+
+
+def test_smart_summary_good_warning_bad_unsupported():
+    good = helper_mod.smart_summary("sda", SMART_OK)
+    assert good["status"] == "good" and good["temperature_c"] == 33 and good["power_on_hours"] == 3879
+    assert good["last_test"]["passed"] is True and good["problems"] == []
+    warn = copy.deepcopy(SMART_OK)
+    warn["ata_smart_attributes"]["table"][0]["raw"]["value"] = 8
+    assert helper_mod.smart_summary("sda", warn)["status"] == "warning"
+    bad = copy.deepcopy(SMART_OK)
+    bad["smart_status"]["passed"] = False
+    assert helper_mod.smart_summary("sda", bad)["status"] == "bad"
+    assert helper_mod.smart_summary("sda", {})["status"] == "unsupported"
+
+
+def test_disk_health_retries_with_sat(system, env):
+    calls = []
+
+    def run(args, timeout=120):  # type: ignore[no-untyped-def]
+        if args[0] != "smartctl":
+            return FakeSystem.run(system, args, timeout)
+        calls.append(args)
+        if "sat" in args:
+            return subprocess.CompletedProcess(args, 0, json.dumps(SMART_OK), "")
+        return subprocess.CompletedProcess(args, 2, json.dumps({"smartctl": {"exit_status": 2}}), "")
+
+    system.run = run  # type: ignore[method-assign]
+    health, _ = make(system, env).op_disk_health("sdb")
+    assert health["health"]["status"] == "good"
+    assert calls[-1][-3:] == ["-d", "sat", "/dev/sdb"]
+    with pytest.raises(HelperError) as exc:
+        make(system, env).op_disk_health("sdz")
+    assert exc.value.code == "disk_not_found"
+    with pytest.raises(HelperError) as exc:
+        make(system, env).op_disk_health("../sda")
+    assert exc.value.code == "invalid_disk"

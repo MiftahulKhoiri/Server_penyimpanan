@@ -347,6 +347,80 @@ def parse_lsblk(
     return partitions
 
 
+def _raw(attrs: dict[int, dict], attr_id: int) -> int | None:
+    attr = attrs.get(attr_id)
+    if not attr:
+        return None
+    return _as_int((attr.get("raw") or {}).get("value"))
+
+
+def smart_summary(disk: str, data: dict) -> dict[str, Any]:
+    """Ringkas keluaran `smartctl -j` jadi status sehat/peringatan/buruk yang mudah dibaca."""
+    smart = data.get("smart_status") or {}
+    attrs = {a.get("id"): a for a in (data.get("ata_smart_attributes") or {}).get("table") or [] if isinstance(a, dict)}
+    nvme = data.get("nvme_smart_health_information_log") or {}
+    temperature = _as_int((data.get("temperature") or {}).get("current"))
+    hours = _as_int((data.get("power_on_time") or {}).get("hours"))
+    reallocated = _raw(attrs, 5)
+    pending = _raw(attrs, 197)
+    uncorrectable = _raw(attrs, 198)
+    media_errors = _as_int(nvme.get("media_errors"))
+    used = _as_int(nvme.get("percentage_used"))
+    problems: list[str] = []
+    if "passed" not in smart:
+        status = "unsupported"
+        problems.append("Disk/adaptor tidak memberikan data S.M.A.R.T.")
+    elif not smart.get("passed"):
+        status = "bad"
+        problems.append("Disk melaporkan GAGAL uji kesehatan. Segera salin data penting.")
+    else:
+        status = "good"
+    if reallocated:
+        problems.append(f"{reallocated} sektor sudah dipindahkan (bad sector)")
+    if pending:
+        problems.append(f"{pending} sektor menunggu dipindahkan")
+    if uncorrectable:
+        problems.append(f"{uncorrectable} sektor tidak bisa diperbaiki")
+    if media_errors:
+        problems.append(f"{media_errors} kesalahan media (NVMe)")
+    if used is not None and used >= 90:
+        problems.append(f"Umur pakai SSD sudah {used}%")
+    if temperature is not None and temperature >= 55:
+        problems.append(f"Suhu tinggi: {temperature} °C")
+    if status == "good" and problems:
+        status = "warning"
+    self_test = ((data.get("ata_smart_data") or {}).get("self_test") or {}).get("status") or {}
+    remaining = _as_int(self_test.get("remaining_percent"))
+    running = remaining is not None and remaining > 0 and "progress" in str(self_test.get("string", "")).lower()
+    tests = ((data.get("ata_smart_self_test_log") or {}).get("standard") or {}).get("table") or []
+    last = tests[0] if tests and isinstance(tests[0], dict) else None
+    last_test = None
+    if last:
+        last_test = {
+            "type": str((last.get("type") or {}).get("string") or ""),
+            "result": str((last.get("status") or {}).get("string") or ""),
+            "passed": bool((last.get("status") or {}).get("passed", False)),
+            "hours": _as_int(last.get("lifetime_hours")),
+        }
+    return {
+        "disk": disk,
+        "status": status,
+        "model": data.get("model_name") or data.get("model_family"),
+        "serial": data.get("serial_number"),
+        "capacity_bytes": _as_int((data.get("user_capacity") or {}).get("bytes")),
+        "temperature_c": temperature,
+        "power_on_hours": hours,
+        "reallocated_sectors": reallocated,
+        "pending_sectors": pending,
+        "uncorrectable_sectors": uncorrectable,
+        "percentage_used": used,
+        "problems": problems,
+        "test_running": running,
+        "test_remaining_percent": remaining if running else None,
+        "last_test": last_test,
+    }
+
+
 # ---------------------------------------------------------------- akses sistem (bisa diganti di tes)
 class System:
     """Semua efek samping ke sistem lewat sini, supaya logika helper bisa diuji tanpa root."""
@@ -527,6 +601,7 @@ class StorageHelper:
         self.service_user = env.get("SP_SERVICE_USER", "penyimpanan")
         self.fstab = Path(env.get("SP_FSTAB", "/etc/fstab"))
         self.state_dir = Path(env.get("SP_STATE_DIR", "/var/lib/server-penyimpanan-storage"))
+        self.readonly_list = Path(env.get("SP_READONLY_LIST", str(self.config_file.parent / "external-readonly")))
         self.allow_loop = env.get("SP_ALLOW_LOOP") == "1"
         self.health_wait = int(env.get("SP_HEALTH_WAIT", str(HEALTH_WAIT_SECONDS)))
         self.env = env
@@ -550,7 +625,41 @@ class StorageHelper:
             return ""
 
     def partitions(self, config: dict[str, str], fstab_text: str) -> list[dict[str, Any]]:
-        return parse_lsblk(self.sys.lsblk(), self.role_mounts(config), parse_managed(fstab_text), self.allow_loop)
+        parts = parse_lsblk(self.sys.lsblk(), self.role_mounts(config), parse_managed(fstab_text), self.allow_loop)
+        locked = self.readonly_uuids()
+        for part in parts:
+            part["read_only_locked"] = bool(part["uuid"]) and part["uuid"].lower() in locked
+        return parts
+
+    def readonly_uuids(self) -> set[str]:
+        """UUID disk yang dikunci hanya-baca (dibaca juga oleh external_mount.sh)."""
+        try:
+            text = self.readonly_list.read_text(encoding="utf-8")
+        except OSError:
+            return set()
+        return {line.strip().lower() for line in text.splitlines() if line.strip() and not line.startswith("#")}
+
+    def _ensure_writable(self, part: dict[str, Any]) -> None:
+        if part.get("read_only_locked"):
+            raise HelperError(
+                "disk_read_only",
+                "Disk ini dikunci hanya-baca supaya isinya aman. Buka kuncinya dulu kalau memang mau dipakai.",
+            )
+
+    def op_set_readonly(self, uuid: Any, locked: Any) -> tuple[dict, None]:
+        """Kunci/buka kunci hanya-baca. Berlaku saat disk dipasang berikutnya (dicolok ulang)."""
+        uuid = validate_uuid(uuid).lower()
+        current = self.readonly_uuids()
+        current = current | {uuid} if locked else current - {uuid}
+        text = "# Disk USB yang selalu dipasang hanya-baca (UUID per baris), dikelola aplikasi\n"
+        text += "".join(f"{u}\n" for u in sorted(current))
+        self.readonly_list.parent.mkdir(parents=True, exist_ok=True)
+        if self.readonly_list.exists():
+            write_text_atomic(self.readonly_list, text)
+        else:
+            self.readonly_list.write_text(text, encoding="utf-8")
+            self.readonly_list.chmod(0o644)
+        return {"uuid": uuid, "locked": bool(locked)}, None
 
     def read_job(self) -> dict | None:
         return read_json(self.state_dir / "job.json")
@@ -710,7 +819,9 @@ class StorageHelper:
         part = self.find_partition(config, fstab_text, uuid)
         if part["mountpoint"] == mounts[other] or parse_managed(fstab_text).get(other, {}).get("uuid") == uuid:
             raise HelperError("used_by_other_role", f"Disk ini sedang dipakai sebagai {ROLES[other].label}")
-        if not part["usable"]:
+        self._ensure_writable(part)
+        external = self._external_mount(part)
+        if not part["usable"] and not (part["reason"] == "mounted_elsewhere" and external):
             raise HelperError(part["reason"], part["reason_text"] or "Partisi tidak bisa dipakai")
         current = self.sys.mounts().get(mount_point)
         already = current is not None and current[0] == part["path"]
@@ -721,6 +832,9 @@ class StorageHelper:
         backup = self.backup_files(job.data["id"])
         mounted_now = False
         try:
+            if external:
+                job.step(f"Melepas {part['path']} dari Disk USB ({external})")
+                self._detach_external(external)
             if not already:
                 job.step(f"Memasang {part['path']} ({part['fstype']}) di {mount_point}")
                 self.mount(uuid, part["fstype"], mount_point)
@@ -940,6 +1054,7 @@ class StorageHelper:
         mounts = self.role_mounts(config)
         old_mp = mounts["ssd"]
         part = self.find_partition(config, fstab_text, uuid)
+        self._ensure_writable(part)
         mountpoint = part["mountpoint"]
         if mountpoint == old_mp:
             raise HelperError("no_change", "Disk ini sudah menjadi penyimpanan utama")
@@ -1017,9 +1132,12 @@ class StorageHelper:
         try:
             if part["mountpoint"]:
                 job.step(f"Melepas {part['path']} dari {part['mountpoint']}")
-                self.sys.run(["sync"], timeout=300)
-                self.umount(part["mountpoint"])
-                self._remove_empty_dir(part["mountpoint"])
+                if self._external_mount(part):
+                    self._detach_external(part["mountpoint"])
+                else:
+                    self.sys.run(["sync"], timeout=300)
+                    self.umount(part["mountpoint"])
+                    self._remove_empty_dir(part["mountpoint"])
             job.step(f"Memasang {part['path']} ({part['fstype']}) di {new_mp}")
             self.mount(uuid, part["fstype"], new_mp)
             done.append("mounted")
@@ -1100,13 +1218,16 @@ class StorageHelper:
         return True
 
     # ---------- disk eksternal ----------
-    def op_eject_external(self, name: Any) -> tuple[dict, None]:
-        """Lepas dengan aman: sync, lalu hentikan layanan mount disk itu (yang melepas mount-nya)."""
-        if not isinstance(name, str) or not EXTERNAL_NAME_RE.fullmatch(name):
-            raise HelperError("invalid_mount_point", "Nama disk tidak valid")
-        mount_point = f"{EXTERNAL_ROOT}/{name}"
-        if mount_point not in self.sys.mounts():
-            raise HelperError("not_mounted", "Disk sudah tidak terpasang")
+    @staticmethod
+    def _external_mount(part: dict[str, Any]) -> str | None:
+        """Lokasi mount bila partisi sedang terpasang sebagai Disk USB (/media/penyimpanan/...)."""
+        mountpoint = part.get("mountpoint")
+        if isinstance(mountpoint, str) and mountpoint.startswith(EXTERNAL_ROOT + "/"):
+            return mountpoint
+        return None
+
+    def _detach_external(self, mount_point: str) -> None:
+        """sync, hentikan layanan mount Disk USB-nya (atau umount langsung), lalu hapus folder kosong."""
         kname = None
         state_dir = self.sys.path(EXTERNAL_STATE_DIR)
         if state_dir.is_dir():
@@ -1117,19 +1238,74 @@ class StorageHelper:
                 except OSError:
                     continue
         self.sys.run(["sync"], timeout=300)
+        result = None
         if kname:
             result = self.sys.run(["systemctl", "stop", f"penyimpanan-external@{kname}.service"], timeout=120)
-        else:
+            try:
+                (state_dir / kname).unlink(missing_ok=True)
+            except OSError:
+                pass
+        if mount_point in self.sys.mounts():
             result = self.sys.run(["umount", mount_point], timeout=120)
         if mount_point in self.sys.mounts():
-            detail = (result.stderr or "").strip()[:300]
+            detail = ((result.stderr if result else "") or "").strip()[:300]
             raise HelperError("device_busy", f"Disk masih dipakai, tutup file yang sedang dibuka lalu coba lagi. {detail}".strip())
         try:
             self.sys.path(mount_point).rmdir()
         except OSError:
             pass
+
+    def op_eject_external(self, name: Any) -> tuple[dict, None]:
+        """Lepas dengan aman: sync, lalu hentikan layanan mount disk itu (yang melepas mount-nya)."""
+        if not isinstance(name, str) or not EXTERNAL_NAME_RE.fullmatch(name):
+            raise HelperError("invalid_mount_point", "Nama disk tidak valid")
+        mount_point = f"{EXTERNAL_ROOT}/{name}"
+        if mount_point not in self.sys.mounts():
+            raise HelperError("not_mounted", "Disk sudah tidak terpasang")
+        self._detach_external(mount_point)
         log(f"disk eksternal dilepas dengan aman: {mount_point}")
         return {"ejected": name}, None
+
+    # ---------- kesehatan disk (S.M.A.R.T., hanya baca) ----------
+    def _smart_disk(self, disk: Any) -> str:
+        if not isinstance(disk, str) or not KNAME_RE.fullmatch(disk) or disk.startswith(IGNORED_DISK_PREFIXES):
+            raise HelperError("invalid_disk", "Nama disk tidak valid")
+        names = {str(d.get("name")) for d in self.sys.lsblk().get("blockdevices") or [] if d.get("type") == "disk"}
+        if disk not in names:
+            raise HelperError("disk_not_found", "Disk tidak ditemukan (sudah dicabut?)")
+        return f"/dev/{disk}"
+
+    def _smartctl(self, device: str, args: list[str]) -> dict:
+        """Jalankan smartctl -j; adaptor USB-SATA sering butuh `-d sat`, jadi dicoba ulang dengannya."""
+        last: dict = {}
+        for extra in ([], ["-d", "sat"]):
+            try:
+                result = self.sys.run(["smartctl", "-j", *args, *extra, device], timeout=60)
+            except FileNotFoundError as exc:
+                raise HelperError("smartctl_missing", "smartctl belum terpasang (apt install smartmontools)") from exc
+            try:
+                data = json.loads(result.stdout or "{}")
+            except json.JSONDecodeError:
+                data = {}
+            last = data
+            # bit 1 = perangkat gagal dibuka / bridge tidak dikenal; bit 0 = argumen ditolak
+            if not (result.returncode & 0b11) and data:
+                return data
+        return last
+
+    def op_disk_health(self, disk: Any) -> tuple[dict, None]:
+        device = self._smart_disk(disk)
+        data = self._smartctl(device, ["-i", "-H", "-A", "-c", "-l", "selftest"])
+        return {"health": smart_summary(disk, data)}, None
+
+    def op_disk_selftest(self, disk: Any) -> tuple[dict, None]:
+        device = self._smart_disk(disk)
+        data = self._smartctl(device, ["-t", "short"])
+        messages = [m.get("string", "") for m in (data.get("smartctl") or {}).get("messages") or []]
+        if (data.get("smartctl") or {}).get("exit_status", 0) & 0b111:
+            raise HelperError("selftest_failed", "Tes singkat tidak bisa dimulai. " + " ".join(messages)[:300])
+        log(f"tes singkat SMART dimulai di {device}")
+        return {"started": True, "minutes": ((data.get("ata_smart_data") or {}).get("self_test") or {}).get("polling_minutes", {}).get("short", 2)}, None
 
     # ---------- dispatch ----------
     def handle(self, request: dict) -> tuple[dict, Continuation | None]:
@@ -1146,6 +1322,12 @@ class StorageHelper:
             return self.op_unmount(request.get("role"))  # type: ignore[arg-type]
         if op == "eject_external":
             return self.op_eject_external(request.get("name"))
+        if op == "set_readonly":
+            return self.op_set_readonly(request.get("uuid"), request.get("locked"))
+        if op == "disk_health":
+            return self.op_disk_health(request.get("disk"))
+        if op == "disk_selftest":
+            return self.op_disk_selftest(request.get("disk"))
         if op == "migrate_primary":
             return self.op_migrate_primary(request.get("uuid"), request.get("wipe_old"))
         if op == "set_auto_migrate":

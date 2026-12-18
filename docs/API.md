@@ -577,6 +577,9 @@ yang hanya bisa dibuka user layanan. Helper tidak pernah memformat atau menghapu
 | GET | `/storage/setup/job` | Status operasi terakhir: `running` → `succeeded` / `failed` (+ `steps`, `message`, `error_code`) |
 | POST | `/storage/setup/migrate` | Body `{"uuid": "...", "wipe_old": false}`: **pindahkan penyimpanan utama** (semua file + database) ke disk lain (`partitions[].can_migrate`). Berjalan di latar (`202`): server berhenti, data disalin + diverifikasi, server jalan dari disk baru. Gagal = pengaturan lama dipulihkan. `wipe_old=true` mengosongkan data lama setelah berhasil. Pantau `job` (`op: "migrate"`) |
 | PUT | `/storage/setup/auto-migrate` | Body `{"uuid": "...", "wipe_old": false, "label": "SSD"}`: mode otomatis, pemindahan berjalan sendiri (sekali) saat disk itu dicolok ke USB. `uuid: null` mematikan. Status di `GET /storage/setup` → `auto_migrate` |
+| PUT | `/storage/setup/read-only` | Body `{"uuid": "...", "locked": true}`: kunci disk hanya-baca. Disk selalu dipasang read-only sebagai Disk USB (ext4 tanpa memutar jurnal) dan ditolak (`409 disk_read_only`) sebagai HDD backup / tujuan pindah. Status di `partitions[].read_only_locked`; berlaku saat disk dipasang berikutnya |
+| GET | `/storage/setup/disks/{disk}/health` | Kesehatan disk dari S.M.A.R.T. (hanya baca): `status` `good`/`warning`/`bad`/`unsupported`, suhu, jam pakai, sektor rusak, `problems`, `last_test`. `{disk}` = `partitions[].disk` |
+| POST | `/storage/setup/disks/{disk}/self-test` | Mulai tes singkat S.M.A.R.T. (±2 menit, tidak mengubah data); hasil di `last_test` |
 
 Aturan:
 - **SSD hanya bisa dipindah lokasinya.** Memasang/melepas/mengganti SSD tetap lewat SSH karena
@@ -651,7 +654,7 @@ saat menerima `503`.
 | 422 | `invalid_name`, `weak_password`, `same_password`, `folder_too_deep` | Aturan nama/password/kedalaman |
 | 422 | `checksum_mismatch`, `chunk_checksum_mismatch`, `invalid_checksum`, `upload_corrupted` | Checksum tidak cocok / format checksum salah |
 | 422 | `invalid_chunk_size`, `too_many_chunks`, `invalid_chunk_index` | Parameter upload salah |
-| 422 | `ssd_via_ssh`, `system_disk`, `no_filesystem`, `unsupported_filesystem`, `no_uuid`, `invalid_uuid`, `invalid_mount_point`, `invalid_role` | Disk/lokasi tidak bisa dipakai untuk pemasangan |
+| 422 | `ssd_via_ssh`, `system_disk`, `no_filesystem`, `unsupported_filesystem`, `no_uuid`, `invalid_uuid`, `invalid_mount_point`, `invalid_role`, `invalid_disk` | Disk/lokasi tidak bisa dipakai untuk pemasangan |
 | 429 | `too_many_attempts` | Terlalu banyak login gagal (header `Retry-After`) |
 | 429 | `too_many_uploads` | Terlalu banyak upload aktif |
 | 500 | `internal_error` | Kesalahan tak terduga (detail hanya ada di log server) |
@@ -660,6 +663,8 @@ saat menerima `503`.
 | 503 | `primary_storage_unavailable`, `database_unavailable`, `database_error` | SSD/database tidak tersedia; coba lagi setelah `Retry-After` |
 | 503 | `backup_unavailable`, `thumbnail_busy` | HDD tidak tersedia / thumbnail sedang dibuat |
 | 503 | `storage_helper_unavailable` | Helper pemasangan disk belum terpasang (jalankan `sudo ./scripts/update.sh`) |
+| 503 | `smartctl_missing` | smartctl belum terpasang di server (`sudo apt install smartmontools`) |
+| 502 | `selftest_failed` | Tes S.M.A.R.T. tidak bisa dimulai (adaptor USB tidak mendukung) |
 | 507 | `quota_exceeded`, `insufficient_storage` | Kuota pengguna / ruang SSD tidak cukup |
 
 ---
@@ -736,6 +741,9 @@ saat menerima `503`.
 | PUT | `/api/v1/storage/setup/{role}/mount-point` | admin |
 | POST | `/api/v1/storage/setup/migrate` | admin |
 | PUT | `/api/v1/storage/setup/auto-migrate` | admin |
+| PUT | `/api/v1/storage/setup/read-only` | admin |
+| GET | `/api/v1/storage/setup/disks/{disk}/health` | admin |
+| POST | `/api/v1/storage/setup/disks/{disk}/self-test` | admin |
 | GET | `/api/v1/trash` | user |
 | DELETE | `/api/v1/trash` | user |
 | POST | `/api/v1/trash/{file_id}/restore` | user |

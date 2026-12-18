@@ -33,7 +33,7 @@ require_root
 # ---------------------------------------------------------------- 1. paket sistem
 if [ "$SKIP_APT" -eq 0 ]; then
     info "Memasang paket sistem"
-    packages=(python3 python3-venv python3-dev rsync sqlite3 ca-certificates curl ntfs-3g)
+    packages=(python3 python3-venv python3-dev rsync sqlite3 ca-certificates curl ntfs-3g smartmontools)
     [ "$WITH_FFMPEG" -eq 1 ] && packages+=(ffmpeg)
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq

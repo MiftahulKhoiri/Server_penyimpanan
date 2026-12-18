@@ -1,4 +1,5 @@
 # Server_penyimpanan: disk USB (HDD/SSD portabel) di-mount otomatis (baca-tulis) saat dicolok
 # ke /media/penyimpanan/<nama> lewat layanan penyimpanan-external@<dev>.service.
+# SUBSYSTEMS=="usb" (bukan ID_BUS): adaptor USB-SATA (mis. JMicron) melapor ID_BUS=ata.
 # Lepaskan dulu lewat aplikasi ("Lepas dengan aman") sebelum dicabut. Disk tidak pernah diformat.
-ACTION=="add", SUBSYSTEM=="block", ENV{ID_BUS}=="usb", ENV{ID_FS_USAGE}=="filesystem", TAG+="systemd", ENV{SYSTEMD_WANTS}+="penyimpanan-external@%k.service"
+ACTION=="add", SUBSYSTEM=="block", SUBSYSTEMS=="usb", ENV{ID_FS_USAGE}=="filesystem", TAG+="systemd", ENV{SYSTEMD_WANTS}+="penyimpanan-external@%k.service"

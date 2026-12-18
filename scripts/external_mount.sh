@@ -12,6 +12,7 @@ set -euo pipefail
 
 ROOT="${EXTERNAL_DISKS_ROOT:-/media/penyimpanan}"
 STATE_DIR=/run/penyimpanan-external
+READONLY_LIST="${EXTERNAL_READONLY_LIST:-/etc/server-penyimpanan/external-readonly}"
 SERVICE_USER="${SERVICE_USER:-penyimpanan}"
 action="${1:?mount|unmount}"
 kname="${2:?nama perangkat}"
@@ -78,7 +79,15 @@ do_mount() {
     done
     install -d -m 0755 "$ROOT" "$mp" "$STATE_DIR"
 
-    for mode in rw ro; do
+    # Disk yang dicatat hanya-baca (satu UUID per baris) tidak pernah di-mount baca-tulis.
+    # ext4 dipasang dengan noload supaya jurnal tidak diputar ulang (tidak ada tulisan ke disk).
+    modes="rw ro"
+    if [ -n "$uuid" ] && [ -f "$READONLY_LIST" ] && grep -qix "[[:space:]]*${uuid}[[:space:]]*" "$READONLY_LIST"; then
+        modes="ro"
+        case "$fstype" in ext3|ext4) opts="$opts,noload" ;; esac
+        log "$dev ($uuid) tercatat hanya-baca"
+    fi
+    for mode in $modes; do
         for t in "${types[@]}"; do
             if mount -t "$t" -o "$mode,$opts" "$dev" "$mp" 2>/dev/null; then
                 printf '%s\n' "$mp" >"$state"
