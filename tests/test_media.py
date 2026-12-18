@@ -216,3 +216,16 @@ def test_video_thumbnail_without_ffmpeg(make_client, sample_video):
     info = c.get(f"{API}/{fid}", headers=h)
     assert info.status_code == 200 and info.json()["duration_seconds"] is None
     assert c.get(f"{API}/{fid}/stream", headers=h).status_code == 200  # streaming tetap jalan
+
+
+def test_list_audio(user_client):
+    from tests.conftest import upload_simple
+
+    client, headers, _ = user_client
+    mp3 = b"ID3\x04\x00\x00\x00\x00\x00\x00" + b"\xff\xfb\x90\x00" * 64
+    resp = upload_simple(client, headers, "lagu.mp3", mp3)
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["media_type"] == "audio"
+    upload_simple(client, headers, "catatan.txt", b"halo")
+    listed = client.get("/api/v1/media/audio", headers=headers).json()
+    assert [f["name"] for f in listed["items"]] == ["lagu.mp3"]

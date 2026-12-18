@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -75,7 +76,12 @@ import kotlinx.coroutines.launch
  * Daftar media (foto/video) dengan paginasi. Juga dipakai penampil foto sebagai sumber
  * daftar geser (pager), sehingga satu instance dibagi per jenis media.
  */
-class MediaListViewModel(private val app: AppContainer, val video: Boolean) : ViewModel() {
+/** Jenis media di tab Galeri. */
+enum class MediaKind(val label: String, val key: String) { PHOTO("Foto", "media-photo"), VIDEO("Video", "media-video"), AUDIO("Musik", "media-audio") }
+
+class MediaListViewModel(private val app: AppContainer, val kind: MediaKind) : ViewModel() {
+    val video: Boolean get() = kind == MediaKind.VIDEO
+    val audio: Boolean get() = kind == MediaKind.AUDIO
     var items by mutableStateOf<List<FileOut>>(emptyList())
         private set
     var total by mutableIntStateOf(0)
@@ -93,10 +99,10 @@ class MediaListViewModel(private val app: AppContainer, val video: Boolean) : Vi
 
     private suspend fun fetch(p: Int) = app.client().api.let { api ->
         apiCall {
-            if (video) {
-                api.videos(sort = sort.sortField, order = sort.order, page = p, pageSize = PAGE)
-            } else {
-                api.photos(sort = sort.sortField, order = sort.order, page = p, pageSize = PAGE)
+            when (kind) {
+                MediaKind.VIDEO -> api.videos(sort = sort.sortField, order = sort.order, page = p, pageSize = PAGE)
+                MediaKind.AUDIO -> api.audio(sort = sort.sortField, order = sort.order, page = p, pageSize = PAGE)
+                MediaKind.PHOTO -> api.photos(sort = sort.sortField, order = sort.order, page = p, pageSize = PAGE)
             }
         }
     }
@@ -144,7 +150,11 @@ class MediaListViewModel(private val app: AppContainer, val video: Boolean) : Vi
 
 @Composable
 fun mediaListViewModel(video: Boolean): MediaListViewModel =
-    appViewModel(key = if (video) "media-video" else "media-photo") { MediaListViewModel(it, video) }
+    mediaListViewModel(if (video) MediaKind.VIDEO else MediaKind.PHOTO)
+
+@Composable
+fun mediaListViewModel(kind: MediaKind): MediaListViewModel =
+    appViewModel(key = kind.key) { MediaListViewModel(it, kind) }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -204,10 +214,11 @@ fun GalleryScreen(onOpenPhoto: (index: Int) -> Unit, onOpenVideo: (FileOut) -> U
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             PrimaryTabRow(selectedTabIndex = tab) {
-                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Foto") })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Video") })
+                MediaKind.entries.forEachIndexed { i, kind ->
+                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(kind.label) })
+                }
             }
-            val vm = mediaListViewModel(video = tab == 1)
+            val vm = mediaListViewModel(MediaKind.entries[tab])
             LaunchedEffect(vm, sort) { vm.applySort(sort) }
             MediaGrid(vm, layout, onClick = { index, file -> if (tab == 0) onOpenPhoto(index) else onOpenVideo(file) })
         }
@@ -224,7 +235,14 @@ private fun MediaGrid(vm: MediaListViewModel, layout: GalleryLayout, onClick: (I
         error != null && vm.items.isEmpty() -> ErrorBox(error.message ?: "Gagal memuat", onRetry = vm::refresh)
         else -> PullToRefreshBox(isRefreshing = vm.loading, onRefresh = vm::refresh, modifier = Modifier.fillMaxSize()) {
             if (vm.items.isEmpty()) {
-                EmptyBox(Icons.Filled.PhotoLibrary, if (vm.video) "Belum ada video" else "Belum ada foto")
+                EmptyBox(
+                    if (vm.audio) Icons.Filled.LibraryMusic else Icons.Filled.PhotoLibrary,
+                    when (vm.kind) {
+                        MediaKind.VIDEO -> "Belum ada video"
+                        MediaKind.AUDIO -> "Belum ada musik"
+                        MediaKind.PHOTO -> "Belum ada foto"
+                    },
+                )
             } else {
                 val grid = rememberLazyGridState()
                 val nearEnd by remember {
@@ -238,7 +256,8 @@ private fun MediaGrid(vm: MediaListViewModel, layout: GalleryLayout, onClick: (I
                 val groups = remember(vm.items, byDate) {
                     if (byDate) vm.items.withIndex().groupBy { formatDate(it.value.createdAt) } else mapOf("" to vm.items.withIndex().toList())
                 }
-                val list = layout == GalleryLayout.DAFTAR
+                // Musik selalu berupa daftar (tidak ada gambar pratinjau).
+                val list = layout == GalleryLayout.DAFTAR || vm.audio
                 LazyVerticalGrid(
                     columns = if (list) GridCells.Fixed(1) else GridCells.Adaptive(layout.cellDp.dp),
                     state = grid,
@@ -255,7 +274,10 @@ private fun MediaGrid(vm: MediaListViewModel, layout: GalleryLayout, onClick: (I
                             if (list) {
                                 ListItem(
                                     headlineContent = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                    supportingContent = { Text("${formatBytes(file.sizeBytes)} · ${formatDateTime(file.createdAt)}") },
+                                    supportingContent = {
+                                        val dur = file.durationSeconds?.let { d -> " · %d:%02d".format(d.toInt() / 60, d.toInt() % 60) }.orEmpty()
+                                        Text("${formatBytes(file.sizeBytes)}$dur · ${formatDateTime(file.createdAt)}")
+                                    },
                                     leadingContent = {
                                         Box(Modifier.size(56.dp).clip(RoundedCornerShape(6.dp))) {
                                             FileThumbnail(file, client.thumbnailUrl(file.id), Modifier.fillMaxSize(), iconSize = 28)

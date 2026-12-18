@@ -60,6 +60,20 @@ def list_videos(
     return _list_media(db, user, MediaType.VIDEO.value, folder_id, sort, order, page, page_size)
 
 
+@router.get("/audio", response_model=FileList)
+def list_audio(
+    user: CurrentUser,
+    db: DbSession,
+    folder_id: Annotated[str | None, Query(max_length=36, description="Kosong = semua folder")] = None,
+    sort: SortField = "created_at",
+    order: SortOrder = "desc",
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> FileList:
+    """Semua audio/musik (MP3, M4A, FLAC, dll.) dari semua folder."""
+    return _list_media(db, user, MediaType.AUDIO.value, folder_id, sort, order, page, page_size)
+
+
 @router.get("/{file_id}", response_model=FileOut)
 def media_info(file_id: str, user: CurrentUser, db: DbSession, settings: SettingsDep, storage: StorageDep) -> FileOut:
     """Info media; durasi & resolusi video dibaca dengan ffprobe saat pertama diminta."""

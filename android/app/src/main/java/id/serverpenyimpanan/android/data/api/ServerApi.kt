@@ -134,6 +134,15 @@ interface ServerApi {
         @Query("page_size") pageSize: Int = 60,
     ): FileList
 
+    @GET("media/audio")
+    suspend fun audio(
+        @Query("folder_id") folderId: String? = null,
+        @Query("sort") sort: String = "created_at",
+        @Query("order") order: String = "desc",
+        @Query("page") page: Int = 1,
+        @Query("page_size") pageSize: Int = 60,
+    ): FileList
+
     @GET("media/videos")
     suspend fun videos(
         @Query("folder_id") folderId: String? = null,

@@ -387,6 +387,7 @@ Batalkan dengan `POST /uploads/{id}/cancel`. Data sementara langsung dihapus.
 |---|---|---|
 | GET | `/media/photos` | Semua foto dari semua folder (atau `folder_id`), terbaru dulu. Parameter `sort`, `order`, `page`, `page_size` sama seperti `/files` |
 | GET | `/media/videos` | Semua video |
+| GET | `/media/audio` | Semua audio/musik (MP3, M4A, FLAC, ...) |
 | GET | `/media/{id}` | Info media. Durasi & resolusi video dibaca saat pertama diminta. `415 not_media` untuk dokumen |
 | GET | `/media/{id}/stream` | Isi file untuk diputar/ditampilkan langsung (`Content-Disposition: inline`), mendukung `Range` |
 | GET | `/media/{id}/thumbnail` | JPEG, sisi terpanjang 320 px, dikirim dengan `ETag` + `Cache-Control: private, max-age=86400` |
@@ -664,6 +665,7 @@ saat menerima `503`.
 | POST | `/api/v1/uploads/{upload_id}/cancel` | user |
 | GET | `/api/v1/media/photos` | user |
 | GET | `/api/v1/media/videos` | user |
+| GET | `/api/v1/media/audio` | user |
 | GET | `/api/v1/media/{file_id}` | user |
 | GET | `/api/v1/media/{file_id}/stream` | user |
 | GET | `/api/v1/media/{file_id}/thumbnail` | user |
