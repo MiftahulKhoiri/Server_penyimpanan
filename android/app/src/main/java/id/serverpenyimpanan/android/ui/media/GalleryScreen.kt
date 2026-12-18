@@ -94,9 +94,9 @@ class MediaListViewModel(private val app: AppContainer, val video: Boolean) : Vi
     private suspend fun fetch(p: Int) = app.client().api.let { api ->
         apiCall {
             if (video) {
-                api.videos(sort = sort.field, order = sort.order, page = p, pageSize = PAGE)
+                api.videos(sort = sort.sortField, order = sort.order, page = p, pageSize = PAGE)
             } else {
-                api.photos(sort = sort.field, order = sort.order, page = p, pageSize = PAGE)
+                api.photos(sort = sort.sortField, order = sort.order, page = p, pageSize = PAGE)
             }
         }
     }

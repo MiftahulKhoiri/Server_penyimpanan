@@ -42,7 +42,7 @@ enum class FileLayout(val key: String, val title: String) {
 }
 
 /** Urutan media di Galeri. */
-enum class GallerySort(val key: String, val title: String, val field: String, val order: String) {
+enum class GallerySort(val key: String, val title: String, val sortField: String, val order: String) {
     TERBARU("terbaru", "Terbaru", "created_at", "desc"),
     TERLAMA("terlama", "Terlama", "created_at", "asc"),
     NAMA("nama", "Nama (A–Z)", "name", "asc"),
@@ -51,7 +51,7 @@ enum class GallerySort(val key: String, val title: String, val field: String, va
     ;
 
     /** Pengelompokan per tanggal hanya masuk akal bila diurutkan menurut tanggal. */
-    val byDate: Boolean get() = field == "created_at"
+    val byDate: Boolean get() = sortField == "created_at"
 
     companion object {
         fun fromKey(key: String?): GallerySort = entries.firstOrNull { it.key == key } ?: TERBARU
