@@ -392,3 +392,24 @@ def test_suggest_files_substring_and_fuzzy(make_client):
     fuzzy = [f["name"] for f in client.get("/api/v1/files/suggest", params={"q": "laporn"}, headers=h).json()["items"]]
     assert fuzzy[0] == "laporan keuangan.pdf"
     assert client.get("/api/v1/files/suggest", params={"q": "zzzz"}, headers=h).json()["items"] == []
+
+
+def test_auth_releases_db_connection(make_client):
+    """Dependency auth mengembalikan koneksi ke pool, supaya request lambat (thumbnail HDD) tidak menghabiskan pool."""
+    from fastapi import Depends
+
+    from app.core.dependencies import get_auth_context, get_db
+
+    client = make_client()
+    seen = {}
+
+    @client.app.get("/_tes_koneksi")
+    def _probe(db=Depends(get_db), ctx=Depends(get_auth_context)):  # type: ignore[no-untyped-def]
+        seen["in_tx"] = db.in_transaction()
+        seen["checked_out"] = client.app.state.database.engine.pool.checkedout()
+        return {"user": ctx.user.username}
+
+    create_user_direct(client, "budi")
+    r = client.get("/_tes_koneksi", headers=auth_header(login(client, "budi")))
+    assert r.status_code == 200 and r.json() == {"user": "budi"}
+    assert seen == {"in_tx": False, "checked_out": 0}

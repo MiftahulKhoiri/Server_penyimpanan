@@ -31,6 +31,10 @@ def make_engine(db_path: Path) -> Engine:
         f"sqlite:///{db_path}",
         connect_args={"check_same_thread": False, "timeout": 30},
         pool_pre_ping=True,
+        # Sama dengan batas thread pool AnyIO (40) supaya request sinkron tidak saling menunggu koneksi.
+        pool_size=5,
+        max_overflow=35,
+        pool_timeout=20,
     )
 
     @event.listens_for(engine, "connect")

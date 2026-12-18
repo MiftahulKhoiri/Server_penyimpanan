@@ -89,6 +89,10 @@ def get_auth_context(
     if not auth_service.active_session_exists(db, user.id, session_id):
         raise unauthorized("session_revoked", "Sesi sudah berakhir, silakan login ulang")
     request.state.user_id = user.id
+    # Kembalikan koneksi DB ke pool sekarang (transaksi baca saja). Tanpa ini setiap request memegang
+    # koneksi sampai selesai, termasuk saat menunggu thumbnail/HDD yang lambat, dan pool cepat habis
+    # (QueuePool limit reached). expire_on_commit=False: objek user tetap bisa dipakai.
+    db.commit()
     return AuthContext(user=user, session_id=session_id)
 
 
