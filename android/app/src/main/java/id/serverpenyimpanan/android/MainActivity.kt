@@ -39,7 +39,8 @@ class MainActivity : ComponentActivity() {
         askNotificationPermission()
         setContent {
             val style by container.settings.uiStyle.collectAsState()
-            PenyimpananTheme(style) { AppRoot() }
+            val font by container.settings.font.collectAsState()
+            PenyimpananTheme(style, font) { AppRoot() }
         }
     }
 

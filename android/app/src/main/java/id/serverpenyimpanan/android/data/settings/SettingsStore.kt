@@ -29,6 +29,39 @@ enum class UiStyle(val key: String, val title: String, val description: String) 
     }
 }
 
+/** Jenis huruf aplikasi (font bawaan Android, tidak perlu unduh). */
+enum class FontChoice(val key: String, val title: String, val description: String) {
+    BAWAAN("bawaan", "Bawaan", "Huruf standar Android (Roboto)"),
+    RINGKAS("ringkas", "Ringkas", "Lebih rapat, muat lebih banyak teks"),
+    SERIF("serif", "Serif", "Berkaki seperti huruf buku/koran"),
+    MONO("mono", "Monospace", "Lebar huruf sama, gaya mesin ketik"),
+    SAMBUNG("sambung", "Sambung", "Gaya tulisan tangan"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): FontChoice = entries.firstOrNull { it.key == key } ?: BAWAAN
+    }
+}
+
+/** Ukuran huruf aplikasi, dikalikan ke semua gaya teks. */
+enum class FontScale(val key: String, val title: String, val factor: Float) {
+    KECIL("kecil", "Kecil", 0.88f),
+    NORMAL("normal", "Normal", 1.0f),
+    BESAR("besar", "Besar", 1.12f),
+    SANGAT_BESAR("sangat_besar", "Sangat besar", 1.25f),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): FontScale = entries.firstOrNull { it.key == key } ?: NORMAL
+    }
+}
+
+data class FontSettings(
+    val choice: FontChoice = FontChoice.BAWAAN,
+    val scale: FontScale = FontScale.NORMAL,
+    val bold: Boolean = false,
+)
+
 /** Cara menampilkan isi folder di layar Berkas. */
 enum class FileLayout(val key: String, val title: String) {
     DAFTAR("daftar", "Daftar"),
@@ -87,6 +120,24 @@ class SettingsStore(context: Context) {
     fun setUiStyle(style: UiStyle) {
         prefs.edit().putString(K_UI_STYLE, style.key).apply()
         uiStyleState.value = style
+    }
+
+    private val fontState = MutableStateFlow(
+        FontSettings(
+            choice = FontChoice.fromKey(prefs.getString(K_FONT, null)),
+            scale = FontScale.fromKey(prefs.getString(K_FONT_SCALE, null)),
+            bold = prefs.getBoolean(K_FONT_BOLD, false),
+        ),
+    )
+    val font: StateFlow<FontSettings> = fontState.asStateFlow()
+
+    fun setFont(font: FontSettings) {
+        prefs.edit()
+            .putString(K_FONT, font.choice.key)
+            .putString(K_FONT_SCALE, font.scale.key)
+            .putBoolean(K_FONT_BOLD, font.bold)
+            .apply()
+        fontState.value = font
     }
 
     private val fileSortState = MutableStateFlow(prefs.getString(K_FILE_SORT, null))
@@ -162,6 +213,9 @@ class SettingsStore(context: Context) {
         private const val K_SERVER = "server_url"
         private const val K_DEVICE = "device_name"
         private const val K_UI_STYLE = "ui_style"
+        private const val K_FONT = "font"
+        private const val K_FONT_SCALE = "font_scale"
+        private const val K_FONT_BOLD = "font_bold"
         private const val K_FILE_SORT = "file_sort"
         private const val K_FILE_LAYOUT = "file_layout"
         private const val K_GALLERY_SORT = "gallery_sort"

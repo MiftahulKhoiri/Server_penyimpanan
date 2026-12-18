@@ -16,6 +16,15 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import android.graphics.Typeface
+import androidx.compose.material3.Typography
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.isSpecified
+import id.serverpenyimpanan.android.data.settings.FontChoice
+import id.serverpenyimpanan.android.data.settings.FontSettings
 import id.serverpenyimpanan.android.data.settings.UiStyle
 
 /** Gaya tampilan aktif, untuk layar yang tata letaknya ikut berubah (mis. menu bawah). */
@@ -136,8 +145,58 @@ private fun roundedShapes(small: Int, medium: Int, large: Int) = Shapes(
     extraLarge = RoundedCornerShape((large + 8).dp),
 )
 
+private fun familyFor(choice: FontChoice): FontFamily = when (choice) {
+    FontChoice.BAWAAN -> FontFamily.Default
+    FontChoice.RINGKAS -> FontFamily(Typeface.create("sans-serif-condensed", Typeface.NORMAL))
+    FontChoice.SERIF -> FontFamily.Serif
+    FontChoice.MONO -> FontFamily.Monospace
+    FontChoice.SAMBUNG -> FontFamily.Cursive
+}
+
+private fun TextUnit.scaled(f: Float): TextUnit = if (isSpecified) this * f else this
+
+private fun TextStyle.adjust(family: FontFamily, factor: Float, bold: Boolean): TextStyle {
+    val base = fontWeight ?: FontWeight.Normal
+    val weight = if (bold) FontWeight((base.weight + 200).coerceAtMost(900)) else base
+    return copy(
+        fontFamily = family,
+        fontSize = fontSize.scaled(factor),
+        lineHeight = lineHeight.scaled(factor),
+        fontWeight = weight,
+    )
+}
+
+/** Typography Material 3 dengan jenis, ukuran, dan ketebalan huruf pilihan pengguna. */
+fun typographyFor(font: FontSettings): Typography {
+    val t = Typography()
+    val family = familyFor(font.choice)
+    val f = font.scale.factor
+    val b = font.bold
+    return Typography(
+        displayLarge = t.displayLarge.adjust(family, f, b),
+        displayMedium = t.displayMedium.adjust(family, f, b),
+        displaySmall = t.displaySmall.adjust(family, f, b),
+        headlineLarge = t.headlineLarge.adjust(family, f, b),
+        headlineMedium = t.headlineMedium.adjust(family, f, b),
+        headlineSmall = t.headlineSmall.adjust(family, f, b),
+        titleLarge = t.titleLarge.adjust(family, f, b),
+        titleMedium = t.titleMedium.adjust(family, f, b),
+        titleSmall = t.titleSmall.adjust(family, f, b),
+        bodyLarge = t.bodyLarge.adjust(family, f, b),
+        bodyMedium = t.bodyMedium.adjust(family, f, b),
+        bodySmall = t.bodySmall.adjust(family, f, b),
+        labelLarge = t.labelLarge.adjust(family, f, b),
+        labelMedium = t.labelMedium.adjust(family, f, b),
+        labelSmall = t.labelSmall.adjust(family, f, b),
+    )
+}
+
 @Composable
-fun PenyimpananTheme(style: UiStyle = UiStyle.SISTEM, content: @Composable () -> Unit) {
+fun PenyimpananTheme(
+    style: UiStyle = UiStyle.SISTEM,
+    font: FontSettings = FontSettings(),
+    content: @Composable () -> Unit,
+) {
     val dark = isSystemInDarkTheme()
     val context = LocalContext.current
     val colors: ColorScheme = when (style) {
@@ -158,6 +217,6 @@ fun PenyimpananTheme(style: UiStyle = UiStyle.SISTEM, content: @Composable () ->
         UiStyle.GALERI -> roundedShapes(8, 14, 18)
     }
     CompositionLocalProvider(LocalUiStyle provides style) {
-        MaterialTheme(colorScheme = colors, shapes = shapes, content = content)
+        MaterialTheme(colorScheme = colors, shapes = shapes, typography = typographyFor(font), content = content)
     }
 }

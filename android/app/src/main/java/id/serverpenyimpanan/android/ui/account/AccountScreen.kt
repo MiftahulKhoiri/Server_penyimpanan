@@ -1,6 +1,8 @@
 package id.serverpenyimpanan.android.ui.account
 
 import android.Manifest
+import androidx.compose.material.icons.filled.FormatBold
+import id.serverpenyimpanan.android.data.settings.FontChoice
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.filled.AccountCircle
@@ -278,6 +280,8 @@ fun AccountScreen(
                         )
                     }
 
+                    FontSection(container.settings)
+
                     Text(
                         "Ikon aplikasi",
                         style = MaterialTheme.typography.bodyLarge,
@@ -374,9 +378,56 @@ private fun buildPerms(includeVideos: Boolean): Array<String> =
     AutoBackupWorker.requiredPermissions(includeVideos) +
         if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray()
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun FontSection(settings: id.serverpenyimpanan.android.data.settings.SettingsStore) {
+    val font by settings.font.collectAsState()
+    SectionTitle("Huruf")
+    Text(
+        "Contoh: Penyimpanan jaringan 123",
+        style = id.serverpenyimpanan.android.ui.theme.typographyFor(font).titleMedium,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    )
+    FontChoice.entries.forEach { choice ->
+        val preview = id.serverpenyimpanan.android.ui.theme.typographyFor(
+            font.copy(choice = choice, scale = id.serverpenyimpanan.android.data.settings.FontScale.NORMAL),
+        )
+        ListItem(
+            headlineContent = { Text(choice.title, style = preview.bodyLarge) },
+            supportingContent = { Text(choice.description) },
+            leadingContent = { RadioButton(selected = font.choice == choice, onClick = null) },
+            modifier = Modifier.selectable(
+                selected = font.choice == choice,
+                role = Role.RadioButton,
+                onClick = { settings.setFont(font.copy(choice = choice)) },
+            ),
+        )
+    }
+    Text(
+        "Ukuran huruf",
+        style = MaterialTheme.typography.bodyLarge,
+        modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+    )
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        id.serverpenyimpanan.android.data.settings.FontScale.entries.forEach { scale ->
+            androidx.compose.material3.FilterChip(
+                selected = font.scale == scale,
+                onClick = { settings.setFont(font.copy(scale = scale)) },
+                label = { Text(scale.title) },
+            )
+        }
+    }
+    SwitchRow(Icons.Filled.FormatBold, "Huruf tebal", "Semua teks dibuat lebih tebal", font.bold) {
+        settings.setFont(font.copy(bold = it))
+    }
+}
+
 /** Bagian Pengaturan, dikelompokkan per fungsi. */
 enum class SettingsSection(val key: String, val title: String, val subtitle: String, val icon: ImageVector, val color: Color) {
-    TAMPILAN("tampilan", "Tampilan", "Gaya, ikon aplikasi", Icons.Filled.Palette, Color(0xFF7C4DFF)),
+    TAMPILAN("tampilan", "Tampilan", "Gaya, huruf, ikon aplikasi", Icons.Filled.Palette, Color(0xFF7C4DFF)),
     BACKUP("backup", "Backup galeri", "Unggah foto & video otomatis", Icons.Filled.Backup, Color(0xFF1E88E5)),
     SERVER("server", "Server & kapasitas", "Ruang, suhu CPU, alamat server", Icons.Filled.Storage, Color(0xFF00897B)),
     KEAMANAN("keamanan", "Keamanan", "Password, sesi login, aktivitas", Icons.Filled.Lock, Color(0xFFFF8F00)),
