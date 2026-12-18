@@ -34,10 +34,7 @@
             android:exported="true"
             android:theme="@style/Theme.Penyimpanan.Splash"
             android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
+            <!-- Ikon peluncur ada di activity-alias di bawah agar bisa diganti dari Pengaturan > Tampilan. -->
             <!-- "Bagikan ke Penyimpanan" dari aplikasi lain -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -50,6 +47,56 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+
+        <!-- Ikon aplikasi yang bisa dipilih. Tepat satu alias aktif; diatur oleh AppIcons. -->
+        <activity-alias
+            android:name=".LauncherKlasik"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherFolder"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_folder"
+            android:roundIcon="@mipmap/ic_launcher_folder"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherServer"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_server"
+            android:roundIcon="@mipmap/ic_launcher_server"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".LauncherFoto"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_foto"
+            android:roundIcon="@mipmap/ic_launcher_foto"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- Hasil PackageInstaller untuk pembaruan aplikasi -->
         <receiver

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ikon alternatif "folder" (108dp, area aman 66dp di tengah). Dipilih di Pengaturan > Tampilan. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M30,40c0,-2.2 1.8,-4 4,-4h12l5,5h23c2.2,0 4,1.8 4,4v23c0,2.2 -1.8,4 -4,4H34c-2.2,0 -4,-1.8 -4,-4z" />
+    <path
+        android:fillColor="#1F5EDC"
+        android:pathData="M54,47l-8,8h5v9h6v-9h5z" />
+</vector>

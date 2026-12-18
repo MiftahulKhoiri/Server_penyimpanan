@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ikon alternatif "foto" (108dp, area aman 66dp di tengah). Dipilih di Pengaturan > Tampilan. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#F6F3EE"
+        android:pathData="M32,34h44a4,4 0 0 1 4,4v32a4,4 0 0 1 -4,4H32a4,4 0 0 1 -4,-4V38a4,4 0 0 1 4,-4z" />
+    <path
+        android:fillColor="#C4501F"
+        android:pathData="M32,70l14,-16l10,11l6,-6l14,11z" />
+    <path
+        android:fillColor="#C4501F"
+        android:pathData="M61,44a5,5 0 1 0 10,0a5,5 0 1 0 -10,0" />
+</vector>

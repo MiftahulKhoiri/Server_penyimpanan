@@ -4,4 +4,7 @@
     <color name="brand_light">#64B5F6</color>
     <color name="background">#FFFFFFFF</color>
     <color name="ic_launcher_background">#1565C0</color>
+    <color name="ic_launcher_folder_background">#1F5EDC</color>
+    <color name="ic_launcher_server_background">#0E1014</color>
+    <color name="ic_launcher_foto_background">#C4501F</color>
 </resources>

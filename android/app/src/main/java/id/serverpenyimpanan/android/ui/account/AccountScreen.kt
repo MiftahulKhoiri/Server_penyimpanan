@@ -7,6 +7,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
+import id.serverpenyimpanan.android.ui.theme.AppIcon
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -159,6 +169,7 @@ fun AccountScreen(
     val serverUrl by container.settings.serverUrl.collectAsState()
     val backup by container.settings.backup.collectAsState()
     val uiStyle by container.settings.uiStyle.collectAsState()
+    var appIcon by remember { mutableStateOf(AppIcon.current(context)) }
     var confirmLogoutAll by remember { mutableStateOf(false) }
 
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
@@ -238,6 +249,26 @@ fun AccountScreen(
                         },
                     ),
                 )
+            }
+
+            Text(
+                "Ikon aplikasi",
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 8.dp),
+            )
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                AppIcon.entries.forEach { icon ->
+                    AppIconChoice(icon, selected = appIcon == icon, modifier = Modifier.weight(1f)) {
+                        if (appIcon != icon) {
+                            AppIcon.set(context, icon)
+                            appIcon = icon
+                            context.toast("Ikon diganti. Layar utama HP butuh beberapa detik untuk memperbarui.")
+                        }
+                    }
+                }
             }
 
             SectionTitle("Keamanan")
@@ -411,6 +442,42 @@ private fun SwitchRow(icon: ImageVector, title: String, subtitle: String?, check
         trailingContent = { Switch(checked = checked, onCheckedChange = onChange) },
         modifier = Modifier.clickable { onChange(!checked) },
     )
+}
+
+@Composable
+private fun AppIconChoice(icon: AppIcon, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(16.dp))
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier
+                .size(64.dp)
+                .then(
+                    if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier,
+                )
+                .padding(4.dp)
+                .clip(CircleShape)
+                .background(colorResource(icon.background)),
+            contentAlignment = Alignment.Center,
+        ) {
+            // Foreground adaptif 108dp; ditampilkan lebih besar agar area aman 66dp mengisi lingkaran.
+            Image(
+                painter = painterResource(icon.foreground),
+                contentDescription = null,
+                modifier = Modifier.requiredSize(90.dp),
+            )
+        }
+        Text(
+            icon.title,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+    }
 }
 
 @Composable
