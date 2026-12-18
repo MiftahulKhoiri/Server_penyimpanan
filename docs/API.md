@@ -180,6 +180,7 @@ karakter, tidak diawali atau diakhiri spasi, dan tidak sama dengan username.
   "sha256": "9f86d081884c7d65...",
   "width": 4032, "height": 3024, "duration_seconds": null,
   "has_thumbnail": true,
+  "is_favorite": false,
   "created_at": "2026-11-12T10:44:48Z", "updated_at": "2026-11-12T10:44:48Z"
 }
 ```
@@ -263,6 +264,16 @@ curl "$BASE/files/<id>/download" -H "Authorization: Bearer $TOKEN" -H 'Range: by
 - Panjang 1–255 byte. Tanpa `/`, `\`, atau karakter kontrol, dan bukan `.` atau `..`.
 - File dan folder berbagi nama dalam satu folder, tanpa membedakan huruf besar/kecil.
 - Kedalaman folder maksimal 32 tingkat.
+
+---
+
+### Kategori jenis file & favorit
+
+| Method | Path | Keterangan |
+|---|---|---|
+| GET | `/files/categories` | Jumlah & total ukuran per kategori dari semua folder: `image` (Gambar), `video`, `audio`, `document`, `recent` (diunggah 7 hari terakhir), `apk` (File instalasi), `archive` (Dikompresi: zip, rar, 7z, ...), `favorite` |
+| GET | `/files?category=<key>` | Isi satu kategori dari semua folder (bisa digabung `sort`, `order`, `page`) |
+| PUT | `/files/{id}/favorite` | `{"is_favorite": true}` / `false`, balas `FileOut` (ada field `is_favorite`) |
 
 ---
 
@@ -644,7 +655,9 @@ saat menerima `503`.
 | DELETE | `/api/v1/auth/sessions/{session_id}` | user |
 | GET | `/api/v1/files` | user |
 | POST | `/api/v1/files` | user |
+| GET | `/api/v1/files/categories` | user |
 | GET | `/api/v1/files/{file_id}` | user |
+| PUT | `/api/v1/files/{file_id}/favorite` | user |
 | DELETE | `/api/v1/files/{file_id}` | user |
 | GET | `/api/v1/files/{file_id}/download` | user |
 | PATCH | `/api/v1/files/{file_id}/rename` | user |

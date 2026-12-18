@@ -16,7 +16,11 @@ from app.core.dependencies import CurrentUser, DbSession, SettingsDep, StorageDe
 from app.core.errors import AppError, unprocessable
 from app.models import StoredFile
 from app.schemas.files import (
+    CategoryList,
+    CategoryOut,
     CopyFileRequest,
+    FavoriteRequest,
+    FileCategory,
     FileList,
     FileOut,
     MediaFilter,
@@ -57,6 +61,7 @@ def list_files(
     folder_id: Annotated[str | None, Query(max_length=36, description="Kosong = root")] = None,
     q: Annotated[str | None, Query(max_length=255, description="Cari nama; tanpa folder_id = cari di semua folder")] = None,
     media_type: MediaFilter | None = None,
+    category: Annotated[FileCategory | None, Query(description="Kategori jenis file; dicari di semua folder")] = None,
     sort: SortField = "created_at",
     order: SortOrder = "desc",
     page: Annotated[int, Query(ge=1)] = 1,
@@ -66,8 +71,8 @@ def list_files(
         file_service.get_owned_folder(db, user.id, folder_id)
     rows, total = file_service.list_files(
         db, user.id,
-        folder_id=folder_id, search_all=bool(q) and folder_id is None,
-        q=q, media_type=media_type, sort=sort, order=order, page=page, page_size=page_size,
+        folder_id=folder_id, search_all=(bool(q) or category is not None) and folder_id is None,
+        q=q, media_type=media_type, sort=sort, order=order, page=page, page_size=page_size, category=category,
     )
     return FileList(items=[FileOut.from_model(r) for r in rows], total=total, page=page, page_size=page_size)
 
@@ -166,6 +171,16 @@ async def _receive_simple(
     )
 
 
+@router.get("/categories", response_model=CategoryList)
+def file_categories(user: CurrentUser, db: DbSession) -> CategoryList:
+    """Jumlah & ukuran file per kategori jenis (Gambar, Video, Audio, Dokumen, Terbaru, APK,
+    Dikompresi, Favorit) dari semua folder. Buka isinya dengan `GET /files?category=<key>`."""
+    return CategoryList(items=[
+        CategoryOut(key=k, label=label, count=n, size_bytes=size)
+        for k, label, n, size in file_service.category_counts(db, user.id)
+    ])
+
+
 @router.get("/{file_id}", response_model=FileOut)
 def get_file(file_id: str, user: CurrentUser, db: DbSession) -> FileOut:
     return FileOut.from_model(file_service.get_owned_file(db, user.id, file_id))
@@ -196,6 +211,13 @@ def download_file(file_id: str, request: Request, user: CurrentUser, db: DbSessi
         content_disposition_type="attachment",
         headers={"X-Content-SHA256": row.sha256, "Cache-Control": "private, no-cache", **FILE_SECURITY_HEADERS},
     )
+
+
+@router.put("/{file_id}/favorite", response_model=FileOut)
+def set_favorite(file_id: str, body: FavoriteRequest, user: CurrentUser, db: DbSession) -> FileOut:
+    """Tandai / lepas tanda favorit."""
+    row = file_service.get_owned_file(db, user.id, file_id)
+    return FileOut.from_model(file_service.set_favorite(db, row, body.is_favorite))
 
 
 @router.patch("/{file_id}/rename", response_model=FileOut, responses={409: {"description": "Nama bentrok"}})

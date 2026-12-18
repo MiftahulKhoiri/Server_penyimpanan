@@ -318,3 +318,31 @@ def test_ssd_unplugged_while_running(user_client):
     resp = upload_simple(c, h, "b.txt", b"x")
     assert resp.status_code == 503 and resp.json()["code"] == "primary_storage_unavailable"
     assert c.get(f"{API}/{fid}/download", headers=h).status_code == 503
+
+
+def test_categories_and_favorite(user_client):
+    from tests.conftest import JPEG_HEAD, upload_simple
+
+    client, headers, _ = user_client
+    folder = client.post("/api/v1/folders", json={"name": "Arsip"}, headers=headers).json()
+    img = upload_simple(client, headers, "foto.jpg", JPEG_HEAD + b"x" * 100).json()
+    upload_simple(client, headers, "backup.zip", b"PK\x03\x04" + b"\x00" * 60, folder_id=folder["id"])
+    upload_simple(client, headers, "app.apk", b"PK\x03\x04" + b"\x00" * 60)
+    upload_simple(client, headers, "catatan.txt", b"halo")
+
+    cats = {c["key"]: c for c in client.get("/api/v1/files/categories", headers=headers).json()["items"]}
+    assert cats["image"]["count"] == 1 and cats["image"]["label"] == "Gambar"
+    assert cats["archive"]["count"] == 1  # di subfolder pun ikut terhitung
+    assert cats["apk"]["count"] == 1
+    assert cats["recent"]["count"] == 4
+    assert cats["favorite"]["count"] == 0
+
+    archive = client.get("/api/v1/files", params={"category": "archive"}, headers=headers).json()
+    assert [f["name"] for f in archive["items"]] == ["backup.zip"]
+
+    fav = client.put(f"/api/v1/files/{img['id']}/favorite", json={"is_favorite": True}, headers=headers)
+    assert fav.status_code == 200 and fav.json()["is_favorite"] is True
+    favs = client.get("/api/v1/files", params={"category": "favorite"}, headers=headers).json()
+    assert [f["name"] for f in favs["items"]] == ["foto.jpg"]
+    client.put(f"/api/v1/files/{img['id']}/favorite", json={"is_favorite": False}, headers=headers)
+    assert client.get("/api/v1/files", params={"category": "favorite"}, headers=headers).json()["total"] == 0

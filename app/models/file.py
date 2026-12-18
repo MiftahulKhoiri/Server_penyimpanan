@@ -62,6 +62,8 @@ class StoredFile(Base):
     height: Mapped[int | None] = mapped_column(Integer, nullable=True)
     duration_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
+    # Ditandai pengguna sebagai favorit (kategori "Favorit").
+    is_favorite: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
     deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     backed_up_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

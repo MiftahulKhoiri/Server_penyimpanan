@@ -280,6 +280,55 @@ def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+APK_EXTENSIONS = ("apk", "xapk", "apks", "apkm")
+ARCHIVE_EXTENSIONS = ("zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "zst", "lz", "iso")
+RECENT_DAYS = 7
+CATEGORY_LABELS = {
+    "image": "Gambar",
+    "video": "Video",
+    "audio": "Audio",
+    "document": "Dokumen",
+    "recent": "Terbaru (7 hari)",
+    "apk": "File instalasi",
+    "archive": "Dikompresi",
+    "favorite": "Favorit",
+}
+
+
+def category_condition(category: str):  # type: ignore[no-untyped-def]
+    """Kondisi SQL untuk satu kategori jenis file (lihat CATEGORY_LABELS)."""
+    if category in ("image", "video", "audio", "document"):
+        return StoredFile.media_type == category
+    if category == "apk":
+        return func.lower(StoredFile.extension).in_(APK_EXTENSIONS)
+    if category == "archive":
+        return func.lower(StoredFile.extension).in_(ARCHIVE_EXTENSIONS)
+    if category == "recent":
+        return StoredFile.created_at >= utcnow() - timedelta(days=RECENT_DAYS)
+    if category == "favorite":
+        return StoredFile.is_favorite.is_(True)
+    raise ValueError(category)
+
+
+def category_counts(db: Session, owner_id: int) -> list[tuple[str, str, int, int]]:
+    """(key, label, jumlah, total byte) untuk setiap kategori, dari semua folder."""
+    out = []
+    base = (StoredFile.owner_id == owner_id, StoredFile.is_deleted.is_(False))
+    for key, label in CATEGORY_LABELS.items():
+        count, size = db.execute(
+            select(func.count(), func.coalesce(func.sum(StoredFile.size_bytes), 0)).where(*base, category_condition(key))
+        ).one()
+        out.append((key, label, int(count), int(size)))
+    return out
+
+
+def set_favorite(db: Session, row: StoredFile, favorite: bool) -> StoredFile:
+    row.is_favorite = favorite
+    db.commit()
+    db.refresh(row)
+    return row
+
+
 def list_files(
     db: Session,
     owner_id: int,
@@ -292,8 +341,11 @@ def list_files(
     order: str,
     page: int,
     page_size: int,
+    category: str | None = None,
 ) -> tuple[list[StoredFile], int]:
     query = select(StoredFile).where(StoredFile.owner_id == owner_id, StoredFile.is_deleted.is_(False))
+    if category:
+        query = query.where(category_condition(category))
     if not search_all:
         query = query.where(
             StoredFile.folder_id.is_(None) if folder_id is None else StoredFile.folder_id == folder_id

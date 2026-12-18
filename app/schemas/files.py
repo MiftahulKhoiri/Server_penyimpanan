@@ -15,6 +15,7 @@ Sha256Hex = Annotated[str, Field(pattern=r"^[0-9a-fA-F]{64}$"), AfterValidator(s
 SortField = Literal["name", "size", "created_at", "updated_at"]
 SortOrder = Literal["asc", "desc"]
 MediaFilter = Literal["image", "video", "audio", "document", "other"]
+FileCategory = Literal["image", "video", "audio", "document", "apk", "archive", "recent", "favorite"]
 
 
 class FileOut(BaseModel):
@@ -32,6 +33,7 @@ class FileOut(BaseModel):
     height: int | None
     duration_seconds: float | None
     has_thumbnail: bool = False
+    is_favorite: bool = False
     created_at: datetime
     updated_at: datetime
 
@@ -137,3 +139,18 @@ class ChunkResult(BaseModel):
 class UploadCompleteOut(BaseModel):
     upload: UploadOut
     file: FileOut
+
+
+class CategoryOut(BaseModel):
+    key: str
+    label: str
+    count: int
+    size_bytes: int
+
+
+class CategoryList(BaseModel):
+    items: list[CategoryOut]
+
+
+class FavoriteRequest(BaseModel):
+    is_favorite: bool
