@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.PhonelinkErase
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SdStorage
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
@@ -96,6 +97,7 @@ import id.serverpenyimpanan.android.container
 import id.serverpenyimpanan.android.data.api.ActivityOut
 import id.serverpenyimpanan.android.data.api.ApiException
 import id.serverpenyimpanan.android.data.api.ChangePasswordRequest
+import id.serverpenyimpanan.android.data.api.CpuInfo
 import id.serverpenyimpanan.android.data.api.MemoryInfo
 import id.serverpenyimpanan.android.data.api.SessionOut
 import id.serverpenyimpanan.android.data.api.StorageStatusOut
@@ -126,6 +128,10 @@ class AccountViewModel(private val app: AppContainer) : ViewModel() {
     var memory by mutableStateOf<MemoryInfo?>(null)
         private set
 
+    /** CPU & suhu server; juga khusus admin. */
+    var cpu by mutableStateOf<CpuInfo?>(null)
+        private set
+
     init { refresh() }
 
     fun refresh() {
@@ -133,7 +139,9 @@ class AccountViewModel(private val app: AppContainer) : ViewModel() {
             me = try { Load.Ready(apiCall { app.client().api.me() }) } catch (e: ApiException) { Load.Failed(e) }
             storage = runCatching { apiCall { app.client().api.storageStatus() } }.getOrNull()
             val isAdmin = (me as? Load.Ready)?.data?.isAdmin == true
-            memory = if (isAdmin) runCatching { apiCall { app.client().api.systemStatus() }.memory }.getOrNull() else null
+            val status = if (isAdmin) runCatching { apiCall { app.client().api.systemStatus() } }.getOrNull() else null
+            memory = status?.memory
+            cpu = status?.cpu
         }
     }
 
@@ -202,8 +210,9 @@ fun AccountScreen(
                 )
             }
 
-            SectionTitle("Penyimpanan server")
+            SectionTitle("Server")
             ResourceCard(vm.storage, vm.memory, showRam = (vm.me as? Load.Ready)?.data?.isAdmin == true)
+            vm.cpu?.let { CpuCard(it) }
 
             SectionTitle("Backup otomatis galeri")
             SwitchRow(Icons.Filled.Backup, "Backup foto ke server", "Foto baru diunggah otomatis ke folder \"${backup.folderName}\"", backup.enabled) { on ->
@@ -318,6 +327,45 @@ private fun buildPerms(includeVideos: Boolean): Array<String> =
 // ------------------------------------------------------------------
 // Grafik sisa SSD / HDD / RAM
 // ------------------------------------------------------------------
+
+/** Suhu & beban CPU server (STB/Pi), diberi warna sesuai tingkat panas. */
+@Composable
+private fun CpuCard(cpu: CpuInfo) {
+    val temp = cpu.temperatureC
+    val (label, color) = when {
+        temp == null -> "tidak terbaca" to MaterialTheme.colorScheme.outline
+        temp < 60 -> "normal" to Color(0xFF2E9E6A)
+        temp < 75 -> "hangat" to Color(0xFFE08A00)
+        else -> "panas" to MaterialTheme.colorScheme.error
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Thermostat, null, tint = color, modifier = Modifier.size(32.dp))
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(
+                    temp?.let { "%.1f °C".format(it) } ?: "-",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text("Suhu CPU server · $label", style = MaterialTheme.typography.bodyMedium, color = color)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text("${"%.0f".format(cpu.percent)}%", style = MaterialTheme.typography.titleMedium)
+                Text("CPU ${cpu.count} inti", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+            }
+        }
+        if (temp != null) {
+            LinearProgressIndicator(
+                progress = { (temp / 90.0).toFloat().coerceIn(0f, 1f) },
+                color = color,
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            )
+        }
+    }
+}
 
 @Composable
 private fun ResourceCard(s: StorageStatusOut?, memory: MemoryInfo?, showRam: Boolean) {
