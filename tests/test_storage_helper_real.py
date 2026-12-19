@@ -221,6 +221,7 @@ def test_real_migrate_primary_from_usb_disk(lab, monkeypatch):
     tag = lab["tag"]
     new_mp = f"/mnt/sp-it-new-{tag}"
     monkeypatch.setattr(helper_mod, "MIGRATE_TARGETS", (new_mp,))
+    monkeypatch.setattr(helper_mod, "MIGRATE_MARGIN_BYTES", 1024 * 1024)
     ext_root = Path(helper_mod.EXTERNAL_ROOT)
     ext_mp = ext_root / f"sp-it-usb-{tag}"
     ext_mp.mkdir(parents=True)
