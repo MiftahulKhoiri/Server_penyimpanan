@@ -90,6 +90,7 @@ import id.serverpenyimpanan.android.ui.common.formatBytes
 import id.serverpenyimpanan.android.ui.common.toast
 import id.serverpenyimpanan.android.ui.external.ejectExternalDisk
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /** Gaya ikon tiap kategori, mirip "File Saya" di HP. */
@@ -177,6 +178,21 @@ class HomeViewModel(private val app: AppContainer) : ViewModel() {
         }
     }
 
+    /** Pembaruan real-time (tiap 3 detik selama Beranda terbuka): hanya data ringan yang berubah cepat. */
+    suspend fun live() {
+        val api = runCatching { app.client().api }.getOrNull() ?: return
+        coroutineScope {
+            val s = async { runCatching { apiCall { api.storageStatus() } } }
+            val st = if (isAdmin) async { runCatching { apiCall { api.systemStatus() } } } else null
+            val d = if (isAdmin) async { runCatching { apiCall { api.externalDisks() }.items } } else null
+            val storageResult = s.await()
+            storageResult.getOrNull()?.let { storage = it }
+            app.settings.serverUrl.value?.let { app.markServer(it, storageResult.isSuccess) }
+            st?.await()?.getOrNull()?.let { cpu = it.cpu; memory = it.memory }
+            d?.await()?.getOrNull()?.let { disks = it }
+        }
+    }
+
     fun eject(disk: ExternalDisk, onDone: (String) -> Unit) {
         ejecting = disk.id
         viewModelScope.launch {
@@ -206,6 +222,8 @@ fun HomeScreen(
     var ejectAsk by remember { mutableStateOf<ExternalDisk?>(null) }
     // Muat ulang saat kembali ke Beranda (mis. setelah ganti foto/nama profil).
     LaunchedEffect(Unit) { if (vm.me != null) vm.refresh() }
+    // Real-time: kapasitas, CPU, RAM, suhu, Disk USB diperbarui tiap 3 detik selama Beranda terbuka.
+    id.serverpenyimpanan.android.ui.common.LiveRefresh { vm.live() }
 
     Scaffold(topBar = { TopAppBar(title = { Text("Beranda") }) }) { padding ->
         PullToRefreshBox(

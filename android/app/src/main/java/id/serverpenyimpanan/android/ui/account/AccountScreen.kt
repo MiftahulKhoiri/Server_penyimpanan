@@ -163,6 +163,15 @@ class AccountViewModel(private val app: AppContainer) : ViewModel() {
         }
     }
 
+    /** Pembaruan real-time (tiap 3 detik selama layar terbuka): kapasitas, CPU, RAM, suhu, Disk USB. */
+    suspend fun live() {
+        val api = runCatching { app.client().api }.getOrNull() ?: return
+        runCatching { apiCall { api.storageStatus() } }.getOrNull()?.let { storage = it }
+        if ((me as? Load.Ready)?.data?.isAdmin != true) return
+        runCatching { apiCall { api.systemStatus() } }.getOrNull()?.let { memory = it.memory; cpu = it.cpu }
+        runCatching { apiCall { api.externalDisks() }.items }.getOrNull()?.let { externals = it }
+    }
+
     /** Logout di server (error jaringan diabaikan) lalu hapus token lokal. */
     fun logout(all: Boolean) {
         viewModelScope.launch {
@@ -217,6 +226,8 @@ fun AccountScreen(
     val isAdmin = (vm.me as? Load.Ready)?.data?.isAdmin == true
     // Muat ulang saat kembali dari layar Profil (nama/foto bisa berubah).
     LaunchedEffect(Unit) { if (section == null && vm.me is Load.Ready) vm.refresh() }
+    // Real-time di Pengaturan > Server: tiap 3 detik selama layar itu terbuka.
+    id.serverpenyimpanan.android.ui.common.LiveRefresh(enabled = section == SettingsSection.SERVER.key) { vm.live() }
     val sectionTitle = SettingsSection.entries.firstOrNull { it.key == section }?.title ?: "Pengaturan"
     Scaffold(
         topBar = {

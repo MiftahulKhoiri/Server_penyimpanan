@@ -132,6 +132,17 @@ class AdminViewModel(private val app: AppContainer) : ViewModel() {
         }
     }
 
+    /** Pembaruan real-time tab Ringkasan (tiap 3 detik): cukup /system/status yang ringan. */
+    suspend fun liveDashboard() {
+        val current = dashboard ?: return
+        val system = runCatching { apiCall { api.systemStatus() } }.getOrNull() ?: return
+        dashboard = current.copy(
+            system = system,
+            ssd = system.storage["ssd"] ?: current.ssd,
+            hdd = system.storage["hdd"] ?: current.hdd,
+        )
+    }
+
     fun loadUsers(): Job = viewModelScope.launch {
         try { users = apiCall { api.users() }.items } catch (e: ApiException) { message = e.message }
     }
@@ -290,6 +301,8 @@ fun AdminScreen(onBack: () -> Unit) {
             vm.message = null
         }
     }
+    // Real-time di tab Ringkasan: CPU, RAM, suhu, kapasitas diperbarui tiap 3 detik.
+    id.serverpenyimpanan.android.ui.common.LiveRefresh(enabled = tab == 0) { vm.liveDashboard() }
     LaunchedEffect(tab) {
         when (tab) {
             0 -> vm.loadDashboard()

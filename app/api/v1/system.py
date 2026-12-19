@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
@@ -36,12 +37,21 @@ def health(database: Annotated[Database, Depends(get_database)], request: Reques
     return JSONResponse(status_code=200 if healthy else 503, content=body)
 
 
+_SNAPSHOT_INTERVAL_SECONDS = 60
+
+
 @router.get("/status", response_model=SystemStatusOut, responses={403: {"description": "Bukan admin"}})
 def system_status(admin: AdminUser, request: Request, db: DbSession, settings: SettingsDep) -> SystemStatusOut:
     """Status server untuk dashboard: CPU, RAM, suhu, uptime, database, SSD/HDD."""
     database: Database = request.app.state.database
     devices = storage_service.all_devices(settings)
-    storage_service.save_snapshot(db, devices)
+    # Aplikasi memantau layar ini tiap beberapa detik: catatan ke DB cukup sekali per menit
+    # supaya pemantauan real-time tidak menulis ke database (eMMC/SSD) terus-menerus.
+    now = time.monotonic()
+    last = getattr(request.app.state, "status_snapshot_at", None)
+    if last is None or now - last >= _SNAPSHOT_INTERVAL_SECONDS:
+        storage_service.save_snapshot(db, devices)
+        request.app.state.status_snapshot_at = now
     db_ok = database.ping()
     healthy = db_ok and devices["ssd"].available
     info = system_service.runtime_info(request.app.state.started_monotonic)
