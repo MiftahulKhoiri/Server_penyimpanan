@@ -117,8 +117,6 @@ class HomeViewModel(private val app: AppContainer) : ViewModel() {
         private set
     var memory by mutableStateOf<id.serverpenyimpanan.android.data.api.MemoryInfo?>(null)
         private set
-    var online by mutableStateOf<Boolean?>(null)
-        private set
     var categories by mutableStateOf<List<CategoryOut>>(emptyList())
         private set
     var disks by mutableStateOf<List<ExternalDisk>>(emptyList())
@@ -166,7 +164,7 @@ class HomeViewModel(private val app: AppContainer) : ViewModel() {
             val b = if (isAdmin) async { runCatching { apiCall { api.backups(pageSize = 1) }.items.firstOrNull() } } else null
             val storageResult = s.await()
             storage = storageResult.getOrNull()
-            online = storageResult.isSuccess
+            app.settings.serverUrl.value?.let { app.markServer(it, storageResult.isSuccess) }
             categories = c.await().getOrDefault(categories)
             recent = r.await().getOrDefault(recent)
             val status = st?.await()?.getOrNull()
@@ -269,7 +267,7 @@ fun HomeScreen(
                     }
                 }
                 item { id.serverpenyimpanan.android.ui.common.ServerPicker(Modifier.padding(horizontal = 16.dp)) }
-                item { StorageCard(vm.storage, vm.online) }
+                item { StorageCard(vm.storage, id.serverpenyimpanan.android.ui.common.rememberServerOnline()) }
                 vm.cpu?.let { cpu -> item { CpuCard(cpu, vm.memory) } }
 
                 item { SectionTitle("Sumber file") }
@@ -422,12 +420,12 @@ private fun StorageCard(s: StorageStatusOut?, online: Boolean?) {
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.weight(1f).padding(start = 8.dp),
                 )
-                val (label, color) = when (online) {
-                    true -> "Online" to Color(0xFF2E9E6A)
-                    false -> "Offline" to MaterialTheme.colorScheme.error
-                    null -> "…" to MaterialTheme.colorScheme.outline
+                val label = when (online) {
+                    true -> "Online"
+                    false -> "Offline"
+                    null -> "…"
                 }
-                Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+                id.serverpenyimpanan.android.ui.common.ServerStatusDot(online, size = 8.dp)
                 Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(start = 6.dp))
             }

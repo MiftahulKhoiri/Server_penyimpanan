@@ -136,9 +136,14 @@ private fun MainNav(onChangeServer: () -> Unit) {
         }
     }
 
+    // Cek berkala apakah server yang dipakai hidup (titik hijau/merah dan pita "tidak terjangkau").
+    val activeUrl by context.container.settings.serverUrl.collectAsState()
+    id.serverpenyimpanan.android.ui.common.ServerStatusPoller(listOfNotNull(activeUrl))
+
     Scaffold(
         bottomBar = {
-            if (showBar) {
+            if (showBar) androidx.compose.foundation.layout.Column {
+                id.serverpenyimpanan.android.ui.common.ServerOfflineBanner()
                 val items: @Composable RowScope.() -> Unit = {
                     tabs.forEach { tab ->
                         NavigationBarItem(

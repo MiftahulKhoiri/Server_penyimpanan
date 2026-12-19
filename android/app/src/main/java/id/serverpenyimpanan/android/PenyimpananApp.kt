@@ -18,6 +18,7 @@ import id.serverpenyimpanan.android.data.settings.SettingsStore
 import id.serverpenyimpanan.android.data.upload.PrefsUploadStateStore
 import id.serverpenyimpanan.android.data.upload.UploadStateStore
 import id.serverpenyimpanan.android.work.Transfers
+import kotlinx.coroutines.async
 import okhttp3.OkHttpClient
 
 /** Dependensi aplikasi (DI manual, cukup untuk aplikasi sebesar ini). */
@@ -76,6 +77,25 @@ class AppContainer(context: Context) {
         runCatching {
             probeHttp.newCall(okhttp3.Request.Builder().url("$base/api/v1/system/health").build()).execute().use { it.code in 200..503 }
         }.getOrDefault(false)
+    }
+
+    private val statusState = kotlinx.coroutines.flow.MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    /** Hasil cek terakhir per alamat server (true = hidup). Alamat yang belum dicek tidak ada di peta. */
+    val serverStatus: kotlinx.coroutines.flow.StateFlow<Map<String, Boolean>> = statusState
+
+    /** Catat status alamat [base] (dari cek berkala atau dari hasil panggilan API). */
+    fun markServer(base: String, online: Boolean) {
+        statusState.value = statusState.value + (base to online)
+    }
+
+    /** Cek ulang [addresses] (default: alamat yang sedang dipakai) dan perbarui [serverStatus]. */
+    suspend fun refreshServerStatus(addresses: List<String> = listOfNotNull(settings.serverUrl.value)) {
+        kotlinx.coroutines.coroutineScope {
+            addresses.map { url -> async { url to probeServer(url) } }.forEach { job ->
+                val (url, ok) = job.await()
+                markServer(url, ok)
+            }
+        }
     }
 
     /** Klien HTTP untuk Coil/ExoPlayer; bila server belum diatur, klien kosong tanpa auth. */
