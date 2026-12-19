@@ -1,5 +1,7 @@
 package id.serverpenyimpanan.android.ui.external
 
+import androidx.compose.runtime.collectAsState
+import androidx.compose.material.icons.filled.Search
 import id.serverpenyimpanan.android.data.api.ExternalMoveRequest
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.clickable
@@ -238,7 +240,7 @@ class ExternalViewModel(private val app: AppContainer, val disk: String?, val pa
     fun startSelect(path: String) { selectMode = true; selected = setOf(path) }
     fun toggle(path: String) { selected = if (path in selected) selected - path else selected + path }
     fun clearSelection() { selectMode = false; selected = emptySet() }
-    fun selectAll() { selected = (entries as? Load.Ready)?.data?.map { it.path }?.toSet().orEmpty() }
+    fun selectAll(visible: List<ExternalEntry>) { selected = visible.map { it.path }.toSet() }
     private fun selectedEntries(): List<ExternalEntry> =
         (entries as? Load.Ready)?.data?.filter { it.path in selected }.orEmpty()
 
@@ -336,9 +338,25 @@ fun ExternalScreen(
     var ejectAsk by remember { mutableStateOf<Pair<String, String>?>(null) }
     var manage by remember { mutableStateOf<Pair<String, String>?>(null) }
     var bulkDelete by remember { mutableStateOf(false) }
+    val settings = context.container.settings
+    val layout by settings.fileLayout.collectAsState()
+    val sortKey by settings.fileSort.collectAsState()
+    val sort = id.serverpenyimpanan.android.ui.files.SortOption.fromKey(sortKey)
+    var searching by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    val visible = remember(vm.entries, sort, query) {
+        val list = (vm.entries as? Load.Ready)?.data.orEmpty()
+            .filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
+        id.serverpenyimpanan.android.ui.common.sortLocal(
+            list, sort, { it.isDir }, { it.name }, { it.sizeBytes ?: 0L },
+            { runCatching { java.time.Instant.parse(it.modifiedAt).toEpochMilli() }.getOrDefault(0L) },
+        )
+    }
     var bulkMove by remember { mutableStateOf(false) }
     var pickFolder by remember { mutableStateOf(false) }
-    androidx.activity.compose.BackHandler(enabled = vm.selectMode) { vm.clearSelection() }
+    androidx.activity.compose.BackHandler(enabled = vm.selectMode || searching) {
+        if (vm.selectMode) vm.clearSelection() else { searching = false; query = "" }
+    }
     val toast: (String) -> Unit = { context.toast(it) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) vm.upload(uris, context, toast)
@@ -353,7 +371,7 @@ fun ExternalScreen(
                     title = { Text(if (n == 0) "Ketuk item untuk menandai" else "$n dipilih") },
                     navigationIcon = { IconButton(onClick = vm::clearSelection) { Icon(Icons.Filled.Close, "Batal tandai") } },
                     actions = {
-                        IconButton(onClick = vm::selectAll) { Icon(Icons.Filled.SelectAll, "Pilih semua") }
+                        IconButton(onClick = { vm.selectAll(visible) }) { Icon(Icons.Filled.SelectAll, "Pilih semua") }
                         IconButton(enabled = n > 0 && vm.busy == null, onClick = { vm.importSelected(false, toast) }) {
                             Icon(Icons.Filled.CloudUpload, "Salin ke server")
                         }
@@ -367,11 +385,24 @@ fun ExternalScreen(
                 )
             } else TopAppBar(
                 title = {
-                    Text(title ?: "Disk eksternal", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (searching && disk != null) {
+                        id.serverpenyimpanan.android.ui.common.SearchField(query, { query = it }, "Cari di folder ini")
+                    } else {
+                        Text(title ?: "Disk eksternal", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali") } },
                 actions = {
+                    if (disk != null && searching) {
+                        IconButton(onClick = { searching = false; query = "" }) { Icon(Icons.Filled.Close, "Tutup pencarian") }
+                    } else if (disk != null) {
+                        IconButton(onClick = { searching = true }) { Icon(Icons.Filled.Search, "Cari") }
+                    }
                     if (disk != null) {
+                        id.serverpenyimpanan.android.ui.common.SortButton(sort) { settings.setFileSort(it.name) }
+                        id.serverpenyimpanan.android.ui.common.LayoutButton(layout) { settings.setFileLayout(it) }
+                    }
+                    if (disk != null && !searching) {
                         IconButton(enabled = writable, onClick = { newFolder = true }) { Icon(Icons.Filled.CreateNewFolder, "Folder baru") }
                         IconButton(enabled = writable, onClick = { picker.launch(arrayOf("*/*")) }) { Icon(Icons.Filled.Upload, "Unggah ke disk") }
                         IconButton(enabled = vm.busy == null, onClick = { manage = disk to (title ?: disk) }) {
@@ -440,31 +471,36 @@ fun ExternalScreen(
                         is Load.Ready -> if (e.data.isEmpty()) {
                             EmptyBox(Icons.Filled.Folder, "Folder ini kosong.\nKetuk ikon unggah di atas untuk menambah file.")
                         } else {
-                            LazyColumn(Modifier.fillMaxSize()) {
-                                items(e.data, key = { it.path }) { item ->
-                                    ListItem(
-                                        headlineContent = { Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                        supportingContent = if (item.isDir) null else { { Text(formatBytes(item.sizeBytes ?: 0)) } },
-                                        leadingContent = {
-                                            Box(
-                                                Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Icon(iconFor(item), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-                                                if (!item.isDir && (item.isImage || item.mediaType == "video")) {
-                                                    AsyncImage(
-                                                        model = client.externalThumbnailUrl(disk, item.path),
-                                                        contentDescription = null,
-                                                        contentScale = ContentScale.Crop,
-                                                        modifier = Modifier.fillMaxSize(),
-                                                    )
-                                                }
-                                                if (vm.selectMode) {
-                                                    id.serverpenyimpanan.android.ui.files.SelectMark(item.path in vm.selected, Modifier.align(Alignment.TopEnd))
-                                                }
+                            if (visible.isEmpty()) {
+                                EmptyBox(Icons.Filled.Search, "Tidak ada yang cocok dengan \"$query\"")
+                            } else id.serverpenyimpanan.android.ui.common.BrowserList(
+                                visible.map { item ->
+                                    id.serverpenyimpanan.android.ui.common.BrowserItem(
+                                        key = item.path,
+                                        name = item.name,
+                                        subtitle = if (item.isDir) null else formatBytes(item.sizeBytes ?: 0),
+                                        selected = if (vm.selectMode) item.path in vm.selected else null,
+                                        onClick = {
+                                            if (vm.selectMode) vm.toggle(item.path) else when {
+                                                item.isDir -> onOpenFolder(disk, item.path, item.name)
+                                                item.isImage -> onOpenPhoto(client.externalFileUrl(disk, item.path), item.name)
+                                                item.isVideo -> onOpenVideo(client.externalFileUrl(disk, item.path), item.name)
+                                                else -> menuFor = item
                                             }
                                         },
-                                        trailingContent = if (vm.selectMode) null else { {
+                                        onLongClick = { if (vm.selectMode) vm.toggle(item.path) else vm.startSelect(item.path) },
+                                        preview = {
+                                            Icon(iconFor(item), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                                            if (!item.isDir && (item.isImage || item.mediaType == "video")) {
+                                                AsyncImage(
+                                                    model = client.externalThumbnailUrl(disk, item.path),
+                                                    contentDescription = null,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                )
+                                            }
+                                        },
+                                        menu = {
                                             Box {
                                                 IconButton(onClick = { menuFor = item }) { Icon(Icons.Filled.MoreVert, "Menu") }
                                                 DropdownMenu(expanded = menuFor == item, onDismissRequest = { menuFor = null }) {
@@ -490,21 +526,11 @@ fun ExternalScreen(
                                                     )
                                                 }
                                             }
-                                        } },
-                                        modifier = Modifier.combinedClickable(
-                                            onClick = {
-                                                if (vm.selectMode) vm.toggle(item.path) else when {
-                                                    item.isDir -> onOpenFolder(disk, item.path, item.name)
-                                                    item.isImage -> onOpenPhoto(client.externalFileUrl(disk, item.path), item.name)
-                                                    item.isVideo -> onOpenVideo(client.externalFileUrl(disk, item.path), item.name)
-                                                    else -> menuFor = item
-                                                }
-                                            },
-                                            onLongClick = { if (vm.selectMode) vm.toggle(item.path) else vm.startSelect(item.path) },
-                                        ),
+                                        },
                                     )
-                                }
-                            }
+                                },
+                                layout,
+                            )
                         }
                     }
                 }

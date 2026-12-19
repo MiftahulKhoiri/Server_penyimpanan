@@ -25,53 +25,73 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import android.content.ComponentName
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.VideoSize
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import id.serverpenyimpanan.android.container
 
 /**
- * Pemutar video/audio streaming. Memakai OkHttp milik aplikasi sehingga header Authorization
- * dan refresh token otomatis berlaku; server mendukung Range sehingga bisa di-seek.
+ * Pemutar video/audio streaming lewat [id.serverpenyimpanan.android.media.PlaybackService]:
+ * musik tetap berputar di latar belakang (kontrol di notifikasi); video dijeda saat aplikasi
+ * ditinggal dan berhenti saat layar ini ditutup. Server mendukung Range sehingga bisa di-seek.
  */
 @OptIn(UnstableApi::class)
 @Composable
 fun VideoPlayerScreen(fileId: String, title: String, onBack: () -> Unit, url: String? = null) {
     val context = LocalContext.current
     val container = context.container
-    val player = remember(fileId, url) {
-        val dataSource = OkHttpDataSource.Factory(container.okHttp())
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
-            .build().apply {
-                setMediaItem(MediaItem.fromUri(url ?: container.client().streamUrl(fileId)))
-                prepare()
-                playWhenReady = true
+    var controller by remember { mutableStateOf<MediaController?>(null) }
+    DisposableEffect(fileId, url) {
+        val token = SessionToken(context, ComponentName(context, id.serverpenyimpanan.android.media.PlaybackService::class.java))
+        val future = MediaController.Builder(context, token).buildAsync()
+        future.addListener({
+            val c = runCatching { future.get() }.getOrNull() ?: return@addListener
+            val item = MediaItem.Builder()
+                .setUri(url ?: container.client().streamUrl(fileId))
+                .setMediaId(url ?: fileId)
+                .setMediaMetadata(MediaMetadata.Builder().setTitle(title).setDisplayTitle(title).build())
+                .build()
+            c.setMediaItem(item)
+            c.prepare()
+            c.playWhenReady = true
+            controller = c
+        }, ContextCompat.getMainExecutor(context))
+        onDispose {
+            controller?.let { c ->
+                // Video berhenti saat layar ditutup; audio (tanpa gambar) terus berputar di latar.
+                if (c.videoSize != VideoSize.UNKNOWN) c.stop()
             }
+            controller = null
+            MediaController.releaseFuture(future)
+        }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(player, lifecycle) {
+    DisposableEffect(controller, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE) player.pause()
+            val c = controller
+            if (event == Lifecycle.Event.ON_PAUSE && c != null && c.videoSize != VideoSize.UNKNOWN) c.pause()
         }
         lifecycle.addObserver(observer)
-        onDispose {
-            lifecycle.removeObserver(observer)
-            player.release()
-        }
+        onDispose { lifecycle.removeObserver(observer) }
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
             factory = {
                 PlayerView(it).apply {
-                    this.player = player
                     setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
                 }
             },
+            update = { it.player = controller },
             modifier = Modifier.fillMaxSize(),
         )
         Row(

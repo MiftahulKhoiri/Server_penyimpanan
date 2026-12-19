@@ -825,16 +825,17 @@ class StorageHelper:
             raise HelperError(part["reason"], part["reason_text"] or "Partisi tidak bisa dipakai")
         current = self.sys.mounts().get(mount_point)
         already = current is not None and current[0] == part["path"]
-        if current is not None and not already:
+        if current is not None and not already and not external and not mount_point.startswith(EXTERNAL_ROOT + "/"):
             raise HelperError("mount_point_busy", f"Sudah ada disk lain di {mount_point}; lepas dulu")
+
+        if external:
+            # Disk USB tetap terpasang & bisa dijelajahi; backup cukup diarahkan ke folder backup/ di dalamnya.
+            return self._backup_on_external(part, external, config)
 
         job = JobLog(self.state_dir, "mount", role, {"uuid": uuid, "device": part["path"], "mount_point": mount_point})
         backup = self.backup_files(job.data["id"])
         mounted_now = False
         try:
-            if external:
-                job.step(f"Melepas {part['path']} dari Disk USB ({external})")
-                self._detach_external(external)
             if not already:
                 job.step(f"Memasang {part['path']} ({part['fstype']}) di {mount_point}")
                 self.mount(uuid, part["fstype"], mount_point)
@@ -856,6 +857,66 @@ class StorageHelper:
         job.finish(True, f"{ROLES[role].label} terpasang di {mount_point}")
         return {"job": job.data}, None
 
+    def _reconfigure_backup(self, job: JobLog, config: dict[str, str], updates: dict[str, str]) -> None:
+        """Tulis lokasi backup baru ke konfigurasi lalu jalankan ulang server; gagal = dipulihkan."""
+        backup = self.backup_files(job.data["id"])
+        new_config = {**config, **updates}
+        stopped = False
+        try:
+            job.step("Menghentikan server sementara")
+            self.systemctl("stop", self.service)
+            stopped = True
+            job.step("Memperbarui /etc/fstab")
+            self.write_fstab(rewrite_fstab(self.read_fstab(), "hdd", None, {config["BACKUP_MOUNT_POINT"]}, set()))
+            job.step("Memperbarui konfigurasi server")
+            write_text_atomic(self.config_file, set_env_keys(self.config_file.read_text(encoding="utf-8"), updates))
+            if self.unit_file.exists():
+                write_text_atomic(self.unit_file, rewrite_unit(
+                    self.unit_file.read_text(encoding="utf-8"),
+                    new_config["PRIMARY_MOUNT_POINT"], new_config["BACKUP_MOUNT_POINT"],
+                ))
+            self.systemctl("daemon-reload")
+            if self.sys.path(new_config["BACKUP_MOUNT_POINT"]).is_dir() and new_config["BACKUP_MOUNT_POINT"] in self.sys.mounts():
+                job.step("Menyiapkan folder backup/")
+                self.prepare_dirs("hdd", new_config)
+            job.step("Menjalankan server kembali")
+            started = self.systemctl("start", self.service)
+            if started.returncode != 0:
+                raise HelperError("service_start_failed", f"Server gagal dijalankan: {started.stderr.strip()}")
+            if not self.wait_healthy(new_config):
+                raise HelperError("service_unhealthy", "Server tidak merespons setelah dijalankan ulang")
+        except Exception as exc:  # noqa: BLE001
+            code = exc.code if isinstance(exc, HelperError) else "internal_error"
+            job.step(f"Gagal: {exc}. Memulihkan pengaturan lama")
+            for name, action in (
+                ("fstab", lambda: self.restore_file(backup, self.fstab)),
+                ("konfigurasi", lambda: self.restore_file(backup, self.config_file)),
+                ("unit", lambda: self.restore_file(backup, self.unit_file)),
+                ("daemon-reload", lambda: self.systemctl("daemon-reload")),
+            ):
+                try:
+                    action()
+                except Exception as err:  # noqa: BLE001
+                    job.step(f"Pemulihan '{name}' gagal: {err}")
+            if stopped:
+                self.systemctl("start", self.service)
+                self.wait_healthy(config)
+            job.finish(False, f"{exc} (pengaturan lama dipulihkan)", code)
+            return
+        job.finish(True, job.data["detail"].get("done", "Selesai"))
+
+    def _backup_on_external(self, part: dict[str, Any], external: str, config: dict[str, str]) -> tuple[dict, Continuation]:
+        updates = {"BACKUP_MOUNT_POINT": external, "BACKUP_STORAGE_PATH": f"{external}/backup"}
+        raw = parse_env(self.config_file.read_text(encoding="utf-8"))
+        if (raw.get("BACKUP_AUTO_INTERVAL_HOURS") or "0").strip() in ("", "0"):
+            updates["BACKUP_AUTO_INTERVAL_HOURS"] = "24"
+        name = external.rsplit("/", 1)[-1]
+        job = JobLog(self.state_dir, "mount", "hdd", {
+            "uuid": part["uuid"], "device": part["path"], "mount_point": external, "external": True,
+            "done": f"Backup sekarang disimpan di folder backup/ pada {name} (otomatis tiap 24 jam)",
+        })
+        return {"job": job.data}, lambda: self._reconfigure_backup(job, config, updates)
+
     def op_unmount(self, role: str) -> tuple[dict, Continuation | None]:
         role = validate_role(role)
         if role != "hdd":
@@ -864,6 +925,14 @@ class StorageHelper:
         config = self.read_config()
         fstab_text = self.read_fstab()
         mount_point = self.role_mounts(config)[role]
+        if mount_point.startswith(EXTERNAL_ROOT + "/"):
+            # Backup di Disk USB: cukup kembalikan lokasi backup ke bawaan; disk tetap terpasang.
+            job = JobLog(self.state_dir, "unmount", role, {
+                "mount_point": mount_point, "external": True,
+                "done": "Disk tidak lagi dipakai untuk backup; isinya tetap utuh",
+            })
+            updates = {"BACKUP_MOUNT_POINT": DEFAULTS["BACKUP_MOUNT_POINT"], "BACKUP_STORAGE_PATH": DEFAULTS["BACKUP_STORAGE_PATH"]}
+            return {"job": job.data}, lambda: self._reconfigure_backup(job, config, updates)
         current = self.sys.mounts().get(mount_point)
         job = JobLog(self.state_dir, "unmount", role, {"mount_point": mount_point, "device": current and current[0]})
         backup = self.backup_files(job.data["id"])

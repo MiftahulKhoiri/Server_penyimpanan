@@ -50,7 +50,7 @@ router = APIRouter(
 )
 
 _HELPER_MISSING = (
-    "Helper pemasangan disk belum terpasang di server. Jalankan sekali di Raspberry Pi: "
+    "Helper pemasangan disk belum terpasang di server. Jalankan sekali di server: "
     "sudo ./scripts/update.sh (atau install_pi.sh)"
 )
 _ACTION_RESPONSES: dict[int | str, dict[str, Any]] = {
@@ -146,7 +146,9 @@ async def storage_mount(
     result = await _call(settings, "mount", role=role, uuid=body.uuid)
     job = SetupJobOut(**result["job"])
     await run_in_threadpool(_log, db, request, admin, "storage.mount", role, {"uuid": body.uuid, **job.detail})
-    return SetupActionOut(detail=job.message or "Disk terpasang", restarting=False, job=job)
+    restarting = bool(job.detail.get("external"))
+    detail = "Mengarahkan backup ke disk ini; server dijalankan ulang sebentar" if restarting else job.message or "Disk terpasang"
+    return SetupActionOut(detail=detail, restarting=restarting, job=job)
 
 
 @router.post("/{role}/unmount", response_model=SetupActionOut, responses=_ACTION_RESPONSES)
@@ -160,7 +162,9 @@ async def storage_unmount(
     result = await _call(settings, "unmount", role=role)
     job = SetupJobOut(**result["job"])
     await run_in_threadpool(_log, db, request, admin, "storage.unmount", role, job.detail)
-    return SetupActionOut(detail=job.message or "Disk dilepas", restarting=False, job=job)
+    restarting = bool(job.detail.get("external"))
+    detail = "Backup dihentikan dari disk ini; server dijalankan ulang sebentar" if restarting else job.message or "Disk dilepas"
+    return SetupActionOut(detail=detail, restarting=restarting, job=job)
 
 
 @router.put("/{role}/mount-point", response_model=SetupActionOut, status_code=202, responses=_ACTION_RESPONSES)

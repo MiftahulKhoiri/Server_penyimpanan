@@ -131,7 +131,7 @@ fun ServerSetupScreen(onSaved: () -> Unit) {
     val vm = appViewModel { LoginViewModel(it) }
     var url by rememberSaveable { mutableStateOf(vm.serverUrl ?: "") }
     var alt by rememberSaveable { mutableStateOf(vm.savedAlt ?: "") }
-    AuthLayout(subtitle = "Masukkan alamat server Raspberry Pi Anda") {
+    AuthLayout(subtitle = "Masukkan alamat server (STB) Anda") {
         OutlinedTextField(
             value = url,
             onValueChange = { url = it },

@@ -117,7 +117,6 @@ private sealed interface Pending {
     data object DeleteSelected : Pending
 }
 
-private fun FileLayout.next(): FileLayout = FileLayout.entries[(ordinal + 1) % FileLayout.entries.size]
 
 /** Kotak grid: pratinjau persegi + nama di bawahnya. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -233,19 +232,7 @@ fun FilesScreen(
             } else TopAppBar(
                 title = {
                     if (searching) {
-                        TextField(
-                            value = searchText,
-                            onValueChange = { searchText = it },
-                            placeholder = { Text("Cari nama file") },
-                            singleLine = true,
-                            colors = TextFieldDefaults.colors(
-                                focusedContainerColor = Color.Transparent,
-                                unfocusedContainerColor = Color.Transparent,
-                            ),
-                            keyboardActions = KeyboardActions(onSearch = { vm.search(searchText) }),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        id.serverpenyimpanan.android.ui.common.SearchField(searchText, { searchText = it }, onSearch = { vm.search(searchText) })
                     } else {
                         Column {
                             Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -273,23 +260,8 @@ fun FilesScreen(
                             IconButton(onClick = { vm.startSelect() }) { Icon(Icons.Filled.Checklist, "Tandai beberapa file") }
                         }
                     }
-                    Box {
-                        IconButton(onClick = { sortMenu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, "Urutkan") }
-                        DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                            SortOption.entries.forEach { opt ->
-                                DropdownMenuItem(
-                                    text = { Text(if (opt == vm.sort) "✓ ${opt.label}" else opt.label) },
-                                    onClick = { sortMenu = false; vm.changeSort(opt) },
-                                )
-                            }
-                        }
-                    }
-                    IconButton(onClick = { settings.setFileLayout(layout.next()) }) {
-                        Icon(
-                            if (layout == FileLayout.GRID) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView,
-                            "Ganti tampilan (sekarang: ${layout.title})",
-                        )
-                    }
+                    id.serverpenyimpanan.android.ui.common.SortButton(vm.sort) { vm.changeSort(it) }
+                    id.serverpenyimpanan.android.ui.common.LayoutButton(layout) { settings.setFileLayout(it) }
                 },
             )
         },

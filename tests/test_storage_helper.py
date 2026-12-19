@@ -709,14 +709,26 @@ def _as_external(system: FakeSystem, kname: str = "sdb1", name: str = "backup") 
     return mount_point
 
 
-def test_mount_hdd_from_usb_disk_detaches_it_first(system, env):
+def test_backup_on_usb_disk_keeps_it_mounted(system, env):
     mount_point = _as_external(system)
-    make(system, env).op_mount("hdd", HDD_UUID)
-    assert ["systemctl", "stop", "penyimpanan-external@sdb1.service"] in system.calls
-    assert mount_point not in system.mounts()
-    assert system.mounts()["/mnt/hdd"][0] == "/dev/sdb1"
-    assert f"UUID={HDD_UUID} /mnt/hdd" in fstab(env)
-    assert not system.path(helper_mod.EXTERNAL_STATE_DIR + "/sdb1").exists()
+    result, cont = make(system, env).op_mount("hdd", HDD_UUID)
+    assert result["job"]["detail"]["external"] is True and cont is not None
+    cont()
+    assert mount_point in system.mounts()  # tetap jadi Disk USB
+    assert ["systemctl", "stop", "penyimpanan-external@sdb1.service"] not in system.calls
+    cfg = config(env)
+    assert cfg["BACKUP_MOUNT_POINT"] == mount_point
+    assert cfg["BACKUP_STORAGE_PATH"] == f"{mount_point}/backup"
+    assert cfg["BACKUP_AUTO_INTERVAL_HOURS"] == "24"
+    assert system.path(f"{mount_point}/backup").is_dir()
+    assert fstab(env) == FSTAB
+    job = make(system, env).read_job()
+    assert job["status"] == "succeeded", job
+    # Berhenti jadi backup: lokasi kembali ke bawaan, disk tetap terpasang.
+    _, cont = make(system, env).op_unmount("hdd")
+    cont()
+    assert config(env)["BACKUP_MOUNT_POINT"] == "/mnt/hdd"
+    assert mount_point in system.mounts()
 
 
 def test_read_only_lock_blocks_backup_and_migrate(system, env):

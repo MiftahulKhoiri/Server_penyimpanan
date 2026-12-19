@@ -264,9 +264,27 @@ fun DiskSettingsDialog(diskId: String, label: String, onDismiss: () -> Unit, onC
                         !p.canMigrate -> "Butuh disk berformat ext4/xfs/btrfs/f2fs."
                         else -> null
                     }
-                    ListItem(
+                    if (p.role == "hdd") ListItem(
+                        headlineContent = { Text("Berhenti jadikan tujuan backup") },
+                        supportingContent = { Text("Backup otomatis aktif di disk ini. File di backup/ tidak dihapus.") },
+                        leadingContent = { Icon(Icons.Filled.Backup, null, tint = MaterialTheme.colorScheme.primary) },
+                        modifier = Modifier.clickable(enabled = busy == null) {
+                            scope.launch {
+                                busy = "Menghentikan backup ke disk ini…"
+                                try {
+                                    context.toast(apiCall { api.unmountDisk("hdd") }.detail)
+                                    delay(8_000)
+                                    reload++
+                                } catch (e: ApiException) {
+                                    error = e.message
+                                } finally {
+                                    busy = null
+                                }
+                            }
+                        },
+                    ) else ListItem(
                         headlineContent = { Text("Jadikan tujuan backup") },
-                        supportingContent = { Text(why ?: "Backup server disimpan di folder backup/ pada disk ini. Disk tidak diformat.") },
+                        supportingContent = { Text(why ?: "Backup otomatis tiap 24 jam ke folder backup/ di disk ini. Disk tetap bisa dibuka.") },
                         leadingContent = { Icon(Icons.Filled.Backup, null) },
                         modifier = Modifier.clickable(enabled = usable && busy == null) { confirmBackup = true },
                     )
@@ -289,8 +307,9 @@ fun DiskSettingsDialog(diskId: String, label: String, onDismiss: () -> Unit, onC
             title = { Text("Jadikan tujuan backup?") },
             text = {
                 Text(
-                    "$label dilepas dari Disk USB lalu dipasang sebagai HDD backup dan otomatis terpasang setiap boot. " +
-                        "Disk TIDAK diformat; isi lama tetap utuh. Backup hanya menulis ke folder backup/.",
+                    "Backup server disimpan di folder backup/ pada $label, otomatis setiap 24 jam. " +
+                        "Disk tetap bisa dibuka di Disk USB, tidak diformat, dan file lain tidak disentuh. " +
+                        "Server dijalankan ulang sebentar.",
                 )
             },
             confirmButton = {
@@ -299,9 +318,16 @@ fun DiskSettingsDialog(diskId: String, label: String, onDismiss: () -> Unit, onC
                     scope.launch {
                         busy = "Memasang sebagai HDD backup…"
                         try {
-                            context.toast(apiCall { api.mountDisk("hdd", MountRequest(p.uuid)) }.detail)
-                            onChanged()
-                            onDismiss()
+                            val out = apiCall { api.mountDisk("hdd", MountRequest(p.uuid)) }
+                            context.toast(out.detail)
+                            if (out.restarting) {
+                                busy = "Server dijalankan ulang…"
+                                delay(8_000)
+                                reload++
+                            } else {
+                                onChanged()
+                                onDismiss()
+                            }
                         } catch (e: ApiException) {
                             error = e.message
                         } finally {

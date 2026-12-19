@@ -1,5 +1,10 @@
 package id.serverpenyimpanan.android.ui.phone
 
+import id.serverpenyimpanan.android.container
+import androidx.compose.runtime.collectAsState
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -127,6 +132,27 @@ class PhoneFilesViewModel(private val app: AppContainer, val path: String) : Vie
         }
     }
 
+    var selected by mutableStateOf<Set<String>>(emptySet())
+        private set
+    var selectMode by mutableStateOf(false)
+        private set
+    fun startSelect(p: String) { selectMode = true; selected = setOf(p) }
+    fun toggle(p: String) { selected = if (p in selected) selected - p else selected + p }
+    fun clearSelection() { selectMode = false; selected = emptySet() }
+    fun selectAll(visible: List<File>) { selected = visible.map { it.path }.toSet() }
+    fun selectedFiles(): List<File> = entries.orEmpty().filter { it.path in selected }
+
+    fun deleteSelected(context: android.content.Context, onDone: (String) -> Unit) {
+        val files = selectedFiles()
+        clearSelection()
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) { files.count { if (it.isDirectory) it.deleteRecursively() else it.delete() } }
+            MediaScannerConnection.scanFile(context.applicationContext, files.map { it.path }.toTypedArray(), null, null)
+            onDone("$ok dari ${files.size} item dihapus dari HP")
+            load()
+        }
+    }
+
     fun upload(files: List<File>): Int {
         files.filter { it.isFile }.forEach { f ->
             app.transfers.enqueueUpload(Uri.fromFile(f), f.name, null, f.length(), skipIfDuplicate = true)
@@ -216,6 +242,20 @@ fun PhoneFilesScreen(
     LaunchedEffect(access) { if (access) vm.load() }
     var menuFor by remember { mutableStateOf<File?>(null) }
     var deleteFor by remember { mutableStateOf<File?>(null) }
+    var bulkDelete by remember { mutableStateOf(false) }
+    val settings = context.container.settings
+    val layout by settings.fileLayout.collectAsState()
+    val sortKey by settings.fileSort.collectAsState()
+    val sort = id.serverpenyimpanan.android.ui.files.SortOption.fromKey(sortKey)
+    var searching by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    androidx.activity.compose.BackHandler(enabled = vm.selectMode || searching) {
+        if (vm.selectMode) vm.clearSelection() else { searching = false; query = "" }
+    }
+    val visible = remember(vm.entries, sort, query) {
+        val list = vm.entries.orEmpty().filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
+        id.serverpenyimpanan.android.ui.common.sortLocal(list, sort, { it.isDirectory }, { it.name }, { if (it.isFile) it.length() else 0L }, { it.lastModified() })
+    }
     val title = when {
         path.isBlank() -> "File di HP"
         path.startsWith("@") && !path.contains("/") -> "Kartu SD"
@@ -225,16 +265,44 @@ fun PhoneFilesScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            if (vm.selectMode) {
+                val n = vm.selected.size
+                TopAppBar(
+                    title = { Text(if (n == 0) "Ketuk item untuk menandai" else "$n dipilih") },
+                    navigationIcon = { IconButton(onClick = vm::clearSelection) { Icon(Icons.Filled.Close, "Batal tandai") } },
+                    actions = {
+                        IconButton(onClick = { vm.selectAll(visible) }) { Icon(Icons.Filled.SelectAll, "Pilih semua") }
+                        IconButton(enabled = n > 0, onClick = {
+                            val c = vm.upload(vm.selectedFiles())
+                            vm.clearSelection()
+                            context.toast("$c file masuk antrean unggah ke server")
+                        }) { Icon(Icons.Filled.CloudUpload, "Unggah ke server") }
+                        IconButton(enabled = n > 0, onClick = { bulkDelete = true }) { Icon(Icons.Filled.Delete, "Hapus dari HP") }
+                    },
+                )
+            } else TopAppBar(
+                title = {
+                    if (searching) {
+                        id.serverpenyimpanan.android.ui.common.SearchField(query, { query = it }, "Cari di folder ini")
+                    } else {
+                        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Kembali") } },
                 actions = {
                     if (access) {
-                        IconButton(onClick = {
-                            val n = vm.upload(vm.entries.orEmpty().filter { it.path !in vm.onServer })
-                            context.toast(if (n == 0) "Semua file di folder ini sudah di server" else "$n file masuk antrean unggah ke server")
-                        }) { Icon(Icons.Filled.CloudUpload, "Unggah semua file folder ini ke server") }
-                        IconButton(onClick = onOpenCleanup) { Icon(Icons.Filled.CleaningServices, "Kosongkan penyimpanan HP") }
+                        if (searching) {
+                            IconButton(onClick = { searching = false; query = "" }) { Icon(Icons.Filled.Close, "Tutup pencarian") }
+                        } else {
+                            IconButton(onClick = { searching = true }) { Icon(Icons.Filled.Search, "Cari") }
+                            IconButton(onClick = {
+                                val n = vm.upload(vm.entries.orEmpty().filter { it.path !in vm.onServer })
+                                context.toast(if (n == 0) "Semua file di folder ini sudah di server" else "$n file masuk antrean unggah ke server")
+                            }) { Icon(Icons.Filled.CloudUpload, "Unggah semua file folder ini ke server") }
+                        }
+                        id.serverpenyimpanan.android.ui.common.SortButton(sort) { settings.setFileSort(it.name) }
+                        id.serverpenyimpanan.android.ui.common.LayoutButton(layout) { settings.setFileLayout(it) }
+                        if (!searching) IconButton(onClick = onOpenCleanup) { Icon(Icons.Filled.CleaningServices, "Kosongkan penyimpanan HP") }
                     }
                 },
             )
@@ -295,33 +363,42 @@ fun PhoneFilesScreen(
                 null -> LoadingBox()
                 else -> if (list.isEmpty()) {
                     EmptyBox(Icons.Filled.FolderOpen, "Folder ini kosong")
+                } else if (visible.isEmpty()) {
+                    EmptyBox(Icons.Filled.Search, "Tidak ada yang cocok dengan \"$query\"")
                 } else {
-                    LazyColumn(Modifier.fillMaxSize()) {
-                        items(list, key = { it.path }) { f ->
+                    id.serverpenyimpanan.android.ui.common.BrowserList(
+                        visible.map { f ->
                             val synced = f.path in vm.onServer
-                            ListItem(
-                                headlineContent = { Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                supportingContent = {
-                                    if (f.isFile) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(formatBytes(f.length()))
-                                            if (synced) {
-                                                Icon(Icons.Filled.CloudDone, null, tint = PhoneColor,
-                                                    modifier = Modifier.padding(start = 8.dp).size(16.dp))
-                                                Text(" sudah di server", color = PhoneColor, style = MaterialTheme.typography.labelSmall)
-                                            }
+                            id.serverpenyimpanan.android.ui.common.BrowserItem(
+                                key = f.path,
+                                name = f.name,
+                                subtitle = if (f.isFile) formatBytes(f.length()) else null,
+                                selected = if (vm.selectMode) f.path in vm.selected else null,
+                                onClick = {
+                                    when {
+                                        vm.selectMode -> vm.toggle(f.path)
+                                        f.isDirectory -> onOpenFolder(PhoneStorage.relative(f))
+                                        else -> try {
+                                            context.startActivity(PhoneStorage.openIntent(context, f))
+                                        } catch (_: Exception) {
+                                            context.toast("Tidak ada aplikasi untuk membuka file ini")
                                         }
                                     }
                                 },
-                                leadingContent = {
-                                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
-                                        Icon(iconForLocal(f), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-                                        if (hasPreview(f)) {
-                                            AsyncImage(model = f, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                                        }
+                                onLongClick = { if (vm.selectMode) vm.toggle(f.path) else vm.startSelect(f.path) },
+                                preview = {
+                                    Icon(iconForLocal(f), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                                    if (hasPreview(f)) {
+                                        AsyncImage(model = f, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                                     }
                                 },
-                                trailingContent = {
+                                extra = if (synced) { {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Filled.CloudDone, null, tint = PhoneColor, modifier = Modifier.size(16.dp))
+                                        Text(" sudah di server", color = PhoneColor, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                } } else null,
+                                menu = {
                                     Box {
                                         IconButton(onClick = { menuFor = f }) { Icon(Icons.Filled.MoreVert, "Menu") }
                                         DropdownMenu(expanded = menuFor == f, onDismissRequest = { menuFor = null }) {
@@ -344,28 +421,35 @@ fun PhoneFilesScreen(
                                         }
                                     }
                                 },
-                                modifier = Modifier.combinedClickable(
-                                    onClick = {
-                                        if (f.isDirectory) {
-                                            onOpenFolder(PhoneStorage.relative(f))
-                                        } else {
-                                            try {
-                                                context.startActivity(PhoneStorage.openIntent(context, f))
-                                            } catch (_: Exception) {
-                                                context.toast("Tidak ada aplikasi untuk membuka file ini")
-                                            }
-                                        }
-                                    },
-                                    onLongClick = { menuFor = f },
-                                ),
                             )
-                        }
-                    }
+                        },
+                        layout,
+                    )
                 }
             }
         }
     }
 
+    if (bulkDelete) {
+        val n = vm.selected.size
+        val notOnServer = vm.selectedFiles().count { it.isDirectory || it.path !in vm.onServer }
+        AlertDialog(
+            onDismissRequest = { bulkDelete = false },
+            title = { Text("Hapus $n item dari HP?") },
+            text = {
+                Text(
+                    "Dihapus permanen dari HP." +
+                        if (notOnServer > 0) " $notOnServer item BELUM dipastikan ada di server." else " Semua salinannya sudah ada di server.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { bulkDelete = false; vm.deleteSelected(context) { context.toast(it) } }) {
+                    Text("Hapus", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { bulkDelete = false }) { Text("Batal") } },
+        )
+    }
     deleteFor?.let { f ->
         AlertDialog(
             onDismissRequest = { deleteFor = null },

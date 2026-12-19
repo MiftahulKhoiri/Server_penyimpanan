@@ -7,6 +7,8 @@
     <!-- Upload/unduh di latar belakang (WorkManager foreground service) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Musik/video tetap berputar di latar belakang dengan kontrol di notifikasi -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Backup otomatis foto & video dari galeri HP -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
@@ -126,6 +128,15 @@
         <receiver
             android:name=".work.TransferActionReceiver"
             android:exported="false" />
+
+        <service
+            android:name=".media.PlaybackService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
 
         <!-- WorkManager menjalankan upload/unduh sebagai foreground service tipe dataSync -->
         <service
