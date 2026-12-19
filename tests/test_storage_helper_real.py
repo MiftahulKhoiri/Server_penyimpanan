@@ -213,3 +213,48 @@ def test_real_move_rolls_back_when_mount_fails(lab, monkeypatch):
     assert Path(lab["ssd_mp"], "storage", "foto.jpg").read_text() == "data asli di SSD"
     assert Path(lab["env"]["SP_CONFIG_FILE"]).read_text() == before
     assert not Path(new_mp).exists()
+
+
+def test_real_migrate_primary_from_usb_disk(lab, monkeypatch):
+    """Pindahkan penyimpanan utama ke disk asli yang sedang terpasang sebagai Disk USB:
+    lepas dari /media, pasang di lokasi baru, salin + verifikasi, konfigurasi & fstab diperbarui."""
+    tag = lab["tag"]
+    new_mp = f"/mnt/sp-it-new-{tag}"
+    monkeypatch.setattr(helper_mod, "MIGRATE_TARGETS", (new_mp,))
+    ext_root = Path(helper_mod.EXTERNAL_ROOT)
+    ext_mp = ext_root / f"sp-it-usb-{tag}"
+    ext_mp.mkdir(parents=True)
+    sh("mount", lab["hdd"], str(ext_mp))
+    Path(ext_mp, "file-lama-pengguna.txt").write_text("jangan disentuh")
+    state = Path(helper_mod.EXTERNAL_STATE_DIR)
+    state.mkdir(parents=True, exist_ok=True)
+    kname = Path(lab["hdd"]).name
+    (state / kname).write_text(f"{ext_mp}\n")
+    ssd_mp = lab["ssd_mp"]
+    Path(ssd_mp, "database").mkdir()
+    Path(ssd_mp, "database", "server.db").write_text("db")
+    Path(ssd_mp, "storage", "sub").mkdir()
+    Path(ssd_mp, "storage", "sub", "video.mp4").write_bytes(os.urandom(256 * 1024))
+    try:
+        ok = helper(lab).run_migration(lab["uuid"][lab["hdd"]], wipe_old=False)
+        job = helper(lab).read_job()
+        assert ok, job
+        assert job["status"] == "succeeded", job
+        mnt = findmnt(new_mp)
+        assert mnt and mnt["source"] == lab["hdd"]
+        assert findmnt(str(ext_mp)) is None
+        assert Path(new_mp, "storage", "foto.jpg").read_text() == "data asli di SSD"
+        assert Path(new_mp, "storage", "sub", "video.mp4").stat().st_size == 256 * 1024
+        assert Path(new_mp, "database", "server.db").read_text() == "db"
+        assert Path(new_mp, "file-lama-pengguna.txt").read_text() == "jangan disentuh"  # isi lama utuh
+        assert Path(ssd_mp, "storage", "foto.jpg").exists()  # tanpa wipe: data lama tetap
+        cfg = helper_mod.parse_env(Path(lab["env"]["SP_CONFIG_FILE"]).read_text())
+        assert cfg["PRIMARY_MOUNT_POINT"] == new_mp
+        assert cfg["DATABASE_PATH"] == f"{new_mp}/database/server.db"
+        assert f"UUID={lab['uuid'][lab['hdd']]} {new_mp}" in Path(lab["env"]["SP_FSTAB"]).read_text()
+    finally:
+        subprocess.run(["umount", new_mp], check=False)
+        subprocess.run(["umount", str(ext_mp)], check=False)
+        (state / kname).unlink(missing_ok=True)
+        shutil.rmtree(ext_mp, ignore_errors=True)
+        shutil.rmtree(new_mp, ignore_errors=True)
